@@ -117,6 +117,31 @@ class TargetControllerTest(unittest.TestCase):
         self.assertEqual(driver.state[0], 0)
         self.assertEqual(driver.state[2], 0)
 
+    def test_captured_frame_is_resized_to_process_resolution(self):
+        import numpy as np
+        from unittest.mock import MagicMock, patch
+        from human_tracking_robot.camera import CameraService
+
+        config = load_config(CONFIG_PATH)
+        # Bypass __init__ (which builds a real HOGDescriptor) and inject fakes.
+        service = CameraService.__new__(CameraService)
+        service.config = config
+        service.mock = False
+        service._hog = None  # skip real detection
+        import threading
+        service._lock = threading.Lock()
+        service._latest_frame = None
+        service._latest_jpeg = None
+        service._detections = []
+        native = np.zeros((480, 640, 3), dtype=np.uint8)
+        fake_cap = MagicMock()
+        fake_cap.read.return_value = (True, native)
+        service._cap = fake_cap
+        with patch.object(service, "_encode", return_value=b""):
+            service._tick()
+        frame = service._latest_frame
+        self.assertEqual(frame.shape, (config.camera.process_height, config.camera.process_width, 3))
+
 
 class MockDriverTest(unittest.TestCase):
     def test_stop_increments_counter(self):

@@ -72,12 +72,19 @@ class CameraService:
                 time.sleep(interval - elapsed)
 
     def _tick(self) -> None:
+        target_w = self.config.camera.process_width
+        target_h = self.config.camera.process_height
         if self.mock:
             frame = self._synthetic_frame()
         else:
             ok, frame = self._cap.read()
             if not ok or frame is None:
                 return
+            # Resize captured frame to the process resolution so the browser
+            # stream, click coordinates, and detection boxes share the same
+            # coordinate space regardless of the webcam's native resolution.
+            if frame.shape[1] != target_w or frame.shape[0] != target_h:
+                frame = cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_AREA)
         detections = self._detect(frame)
         jpeg = self._encode(frame, detections)
         with self._lock:

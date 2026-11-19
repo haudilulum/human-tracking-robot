@@ -7,8 +7,6 @@ import yaml
 @dataclass
 class CameraConfig:
     device: int
-    width: int
-    height: int
     fps: int
     process_width: int
     process_height: int

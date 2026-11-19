@@ -43,8 +43,6 @@ class CameraService:
             self._cap = cv2.VideoCapture(self.config.camera.device)
             if not self._cap.isOpened():
                 raise RuntimeError(f"Cannot open camera device {self.config.camera.device}")
-            self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.config.camera.width)
-            self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.config.camera.height)
             self._cap.set(cv2.CAP_PROP_FPS, self.config.camera.fps)
         self._running = True
         self._thread = threading.Thread(target=self._run, name="camera", daemon=True)

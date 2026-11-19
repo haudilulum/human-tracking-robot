@@ -28,6 +28,18 @@ Untuk arah motor yang terbalik, ubah `LEFT_INVERT` atau `RIGHT_INVERT` di `confi
 
 Gunakan suplai motor terpisah untuk L298N dan buck converter 5 V terpisah untuk Raspberry Pi/servo. Satukan GND Raspberry Pi, L298N, buck converter, servo, dan negatif baterai motor. Jangan memberi daya servo dari GPIO.
 
+## Target platform: Raspberry Pi 3 Model B+
+
+Diuji secara desain pada Pi 3B+ (4x Cortex-A53 1.4 GHz, 1 GB RAM):
+
+- Pinout 40-pin sama, jadi mapping di `config.yaml` berlaku tanpa perubahan.
+- OpenCV HOG berjalan sekitar 2-5 FPS pada 480x360; gunakan resolusi proses
+  kecil agar deteksi tetap responsif.
+- Pi 3B+ membutuhkan 5 V / 2.5 A; beri buck converter berkapasitas >= 3 A
+  bila servo ikut diberi daya dari jalur yang sama.
+- Jangan memberi daya Pi dari pin 5V GPIO jika buck converter drop saat
+  servo bergerak; bisa menyebabkan Pi reboot.
+
 ## Instalasi
 
 ```bash

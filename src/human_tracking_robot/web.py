@@ -1,0 +1,143 @@
+"""Flask web dashboard and JSON API.
+
+Endpoints:
+  GET  /              HTML dashboard (click frame to lock target).
+  GET  /video_feed    MJPEG stream with detection overlays.
+  POST /lock          Body: {"x": .., "y": ..} in stream coordinates -> lock target.
+  POST /unlock        Release target, stop motors.
+  GET  /state         JSON: locked, fresh, detections, driver state, error.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Optional
+
+from flask import Flask, Response, jsonify, render_template, request
+
+from .camera import CameraService
+from .control import TargetController
+from .hardware import MockDriver, build_driver
+
+
+def create_app(config, camera: CameraService, controller: TargetController, driver,
+               mock: bool = False) -> Flask:
+    app = Flask(
+        __name__,
+        template_folder=str(__import__("pathlib").Path(__file__).parent / "templates"),
+    )
+    app.config["JSON_SORT_KEYS"] = False
+
+    control = config.control
+    camera_cfg = config.camera
+    frame_w = camera_cfg.process_width
+
+    @app.get("/")
+    def index():
+        return render_template("index.html", mock=mock)
+
+    @app.get("/video_feed")
+    def video_feed():
+        def generate():
+            boundary = b"--frame\r\n"
+            while True:
+                jpeg, _ = camera.snapshot()
+                if jpeg:
+                    yield boundary
+                    yield b"Content-Type: image/jpeg\r\n\r\n"
+                    yield jpeg
+                    yield b"\r\n"
+                else:
+                    time.sleep(0.05)
+        return Response(generate(), mimetype="multipart/x-mixed-replace; boundary=frame")
+
+    @app.post("/lock")
+    def lock():
+        data = request.get_json(silent=True) or {}
+        try:
+            x = float(data["x"])
+            y = float(data["y"])
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"ok": False, "error": "x and y required"}), 400
+        detections = camera.snapshot()[1]
+        target = None
+        for det in detections:
+            if det.x <= x <= det.x + det.w and det.y <= y <= det.y + det.h:
+                target = det
+                break
+        if target is None:
+            return jsonify({"ok": False, "error": "no detection under click"}), 404
+        controller.lock(target.x, target.y, target.w, target.h)
+        return jsonify({"ok": True, "target": target.__dict__})
+
+    @app.post("/unlock")
+    def unlock():
+        controller.unlock()
+        driver.stop()
+        return jsonify({"ok": True})
+
+    @app.get("/state")
+    def state():
+        _, detections = camera.snapshot()
+        now = time.monotonic()
+        fresh = controller.fresh(now)
+        locked = controller.is_locked()
+        state = {
+            "locked": locked,
+            "fresh": fresh,
+            "detections": [d.__dict__ for d in detections],
+            "frame": {"width": frame_w, "height": camera_cfg.process_height},
+            "mock": mock,
+            "camera_error": camera.last_error(),
+        }
+        if isinstance(driver, MockDriver):
+            state["driver"] = {
+                "type": "mock",
+                "left_duty": driver.state[0],
+                "left_backward": driver.state[1],
+                "right_duty": driver.state[2],
+                "right_backward": driver.state[3],
+                "servo_angle": driver.current_angle,
+                "stops": driver.stops,
+            }
+        else:
+            state["driver"] = {"type": "gpio", "servo_angle": driver.current_angle}
+        return jsonify(state)
+
+    @app.post("/emergency_stop")
+    def emergency_stop():
+        controller.unlock()
+        driver.stop()
+        return jsonify({"ok": True, "stopped": True})
+
+    return app
+
+
+def run_control_loop(camera: CameraService, controller: TargetController, driver,
+                     config, stop_event: threading.Event) -> None:
+    """Background thread: reads detections, applies motor commands."""
+    control = config.control
+    frame_w = config.camera.process_width
+    period = max(control.control_period_s, 0.02)
+    while not stop_event.is_set():
+        start = time.monotonic()
+        _, detections = camera.snapshot()
+        cmd, _ = controller.command(detections, frame_w, now=start)
+        try:
+            driver.apply(cmd)
+        except Exception:  # pragma: no cover - hardware path
+            driver.stop()
+            stop_event.set()
+            break
+        elapsed = time.monotonic() - start
+        if elapsed < period:
+            stop_event.wait(period - elapsed)
+    driver.stop()
+
+
+def build_components(config, mock: bool):
+    camera = CameraService(config, mock=mock)
+    controller = TargetController(config.control)
+    driver = build_driver(config.control, config.hardware, config.servo, mock)
+    return camera, controller, driver

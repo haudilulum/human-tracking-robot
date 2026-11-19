@@ -1,0 +1,47 @@
+server:
+  host: 0.0.0.0
+  port: 8000
+camera:
+  device: 0
+  width: 640
+  height: 480
+  fps: 15
+  process_width: 640
+  process_height: 480
+detection:
+  scale: 1.05
+  win_stride: [8, 8]
+  padding: [8, 8]
+  hit_threshold: 0.0
+  min_weight: 0.20
+  min_height_px: 70
+  max_targets: 10
+control:
+  target_timeout_s: 0.8
+  control_period_s: 0.08
+  center_tolerance: 0.10
+  distance_target_height_px: 220
+  distance_tolerance_px: 35
+  forward_pwm: 105
+  reverse_pwm: 90
+  turn_pwm: 85
+  min_pwm: 60
+  max_pwm: 180
+  proportional_turn: 150
+  proportional_distance: 0.55
+  left_invert: false
+  right_invert: false
+servo:
+  pin: 12
+  min_angle: 25
+  max_angle: 155
+  center_angle: 90
+  degrees_per_frame: 35
+hardware:
+  left_pwm_pin: 18
+  left_dir_pin: 23
+  right_pwm_pin: 13
+  right_dir_pin: 27
+  servo_pin: 12
+  pwm_frequency_hz: 1000
+  servo_frequency_hz: 50

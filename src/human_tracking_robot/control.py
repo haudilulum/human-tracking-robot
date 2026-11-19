@@ -1,0 +1,131 @@
+"""Target lock and differential drive control.
+
+The controller is deliberately conservative: motors are commanded only when
+a locked target has been seen recently. Otherwise outputs are zero and the
+pan servo eases back toward its center angle.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Optional
+
+from .config import ControlConfig
+from .hardware import Command
+
+
+@dataclass
+class Detection:
+    x: float
+    y: float
+    w: float
+    h: float
+    weight: float
+
+
+def contains(detection: Detection, x: float, y: float) -> bool:
+    return (
+        detection.x <= x <= detection.x + detection.w
+        and detection.y <= y <= detection.y + detection.h
+    )
+
+
+class TargetController:
+    def __init__(self, control: ControlConfig) -> None:
+        self.control = control
+        self.locked_box: Optional[tuple[float, float, float, float]] = None
+        self.last_seen_at: float = 0.0
+        self.last_height: Optional[float] = None
+
+    def lock(self, x: float, y: float, w: float, h: float) -> None:
+        self.locked_box = (float(x), float(y), float(w), float(h))
+        self.last_height = float(h)
+        self.last_seen_at = time.monotonic()
+
+    def unlock(self) -> None:
+        self.locked_box = None
+        self.last_height = None
+
+    def is_locked(self) -> bool:
+        return self.locked_box is not None
+
+    def _center(self) -> tuple[float, float]:
+        assert self.locked_box is not None
+        x, y, w, h = self.locked_box
+        return x + w / 2.0, y + h / 2.0
+
+    def select(self, detections: list[Detection]) -> Optional[Detection]:
+        if self.locked_box is None:
+            return None
+        cx, cy = self._center()
+        best: Optional[Detection] = None
+        best_distance = float("inf")
+        for det in detections:
+            if not contains(det, cx, cy):
+                continue
+            distance = abs(det.x + det.w / 2.0 - cx) + abs(det.y + det.h / 2.0 - cy)
+            if distance < best_distance:
+                best = det
+                best_distance = distance
+        return best
+
+    def update(self, detection: Optional[Detection], now: Optional[float] = None) -> None:
+        now = time.monotonic() if now is None else now
+        if detection is not None:
+            self.locked_box = (detection.x, detection.y, detection.w, detection.h)
+            self.last_height = detection.h
+            self.last_seen_at = now
+
+    def fresh(self, now: Optional[float] = None) -> bool:
+        now = time.monotonic() if now is None else now
+        return (
+            self.locked_box is not None
+            and (now - self.last_seen_at) <= self.control.target_timeout_s
+        )
+
+    def command(self, detections: list[Detection], frame_width: int,
+                now: Optional[float] = None) -> tuple[Command, Optional[Detection]]:
+        """Return (motor/servo command, currently-selected detection)."""
+        now = time.monotonic() if now is None else now
+        control = self.control
+
+        if self.locked_box is None:
+            return Command(), None
+
+        target = self.select(detections)
+        if target is not None:
+            self.update(target, now)
+
+        if not self.fresh(now):
+            return Command(servo_angle=control.center_angle_default), target
+
+        target_cx = self.locked_box[0] + self.locked_box[2] / 2.0
+        dx = (target_cx - frame_width / 2.0) / frame_width  # -0.5 .. 0.5
+
+        if self.last_height is not None:
+            distance_error = self.last_height - control.distance_target_height_px
+        else:
+            distance_error = 0.0
+
+        if abs(dx) > control.center_tolerance:
+            direction = -1.0 if dx < 0 else 1.0
+            magnitude = control.turn_pwm + int(abs(dx) * control.proportional_turn)
+            magnitude = min(magnitude, control.max_pwm)
+            if direction < 0:
+                left, right = -magnitude, magnitude
+            else:
+                left, right = magnitude, -magnitude
+        elif abs(distance_error) > control.distance_tolerance_px:
+            magnitude = int(abs(distance_error) * control.proportional_distance)
+            magnitude = max(magnitude, control.min_pwm)
+            magnitude = min(magnitude, control.max_pwm)
+            if distance_error > 0:
+                # target taller than desired -> robot is too close -> back off
+                left = right = -magnitude
+            else:
+                left = right = magnitude
+        else:
+            left = right = 0
+
+        return Command(left=left, right=right), target

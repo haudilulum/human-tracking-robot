@@ -1,0 +1,114 @@
+from dataclasses import dataclass
+from typing import List
+
+import yaml
+
+
+@dataclass
+class CameraConfig:
+    device: int
+    width: int
+    height: int
+    fps: int
+    process_width: int
+    process_height: int
+
+
+@dataclass
+class DetectionConfig:
+    scale: float
+    win_stride: List[int]
+    padding: List[int]
+    hit_threshold: float
+    min_weight: float
+    min_height_px: int
+    max_targets: int
+
+
+@dataclass
+class ControlConfig:
+    target_timeout_s: float
+    control_period_s: float
+    center_tolerance: float
+    distance_target_height_px: int
+    distance_tolerance_px: int
+    forward_pwm: int
+    reverse_pwm: int
+    turn_pwm: int
+    min_pwm: int
+    max_pwm: int
+    proportional_turn: float
+    proportional_distance: float
+    left_invert: bool
+    right_invert: bool
+    center_angle_default: int = 90
+
+
+@dataclass
+class ServoConfig:
+    pin: int
+    min_angle: int
+    max_angle: int
+    center_angle: int
+    degrees_per_frame: float
+    frequency_hz: int = 50
+
+
+@dataclass
+class HardwareConfig:
+    left_pwm_pin: int
+    left_dir_pin: int
+    right_pwm_pin: int
+    right_dir_pin: int
+    servo_pin: int
+    pwm_frequency_hz: int
+    servo_frequency_hz: int
+
+
+@dataclass
+class AppConfig:
+    host: str
+    port: int
+    camera: CameraConfig
+    detection: DetectionConfig
+    control: ControlConfig
+    servo: ServoConfig
+    hardware: HardwareConfig
+
+
+def load_config(path) -> AppConfig:
+    path = str(path)
+    with open(path, "r", encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+    if not isinstance(raw, dict):
+        raise ValueError("Config root must be a mapping")
+
+    control = ControlConfig(**raw["control"])
+    if control.max_pwm > 255:
+        raise ValueError("max_pwm must be <= 255")
+    if not (0 < control.min_pwm <= control.max_pwm):
+        raise ValueError("min_pwm must be positive and <= max_pwm")
+    for name, value in (
+        ("forward_pwm", control.forward_pwm),
+        ("reverse_pwm", control.reverse_pwm),
+        ("turn_pwm", control.turn_pwm),
+    ):
+        if not (0 <= value <= control.max_pwm):
+            raise ValueError(f"{name} must be within 0..max_pwm")
+
+    return AppConfig(
+        host=str(raw["server"]["host"]),
+        port=int(raw["server"]["port"]),
+        camera=CameraConfig(**raw["camera"]),
+        detection=DetectionConfig(**raw["detection"]),
+        control=control,
+        servo=ServoConfig(**raw["servo"]),
+        hardware=HardwareConfig(**raw["hardware"]),
+    )
+
+
+def default_config_path() -> str:
+    import os
+    from pathlib import Path
+
+    return os.environ.get("HTR_CONFIG", str(Path(__file__).resolve().parents[2] / "config.yaml"))

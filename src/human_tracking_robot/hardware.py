@@ -1,0 +1,187 @@
+"""Hardware abstractions for L298N mini (no ENA/ENB) and SG90 pan servo.
+
+This L298N mini variant has no ENA/ENB pins, so PWM is applied directly to
+the directional pin IN1 (left) / IN3 (right). The paired pin IN2 / IN4 is a
+plain digital output that selects direction:
+
+    forward  : IN1 = PWM(duty), IN2 = LOW
+    backward : IN1 = LOW,       IN2 = PWM(duty)
+    stop     : IN1 = LOW,       IN2 = LOW
+
+The SG90 is driven by a 50 Hz PWM signal; a 0-180 deg angle maps to a
+2.5%..12.5% duty cycle (0.5 ms .. 2.5 ms pulse).
+
+The real driver uses ``lgpio`` (pre-installed on recent Raspberry Pi OS).
+``--mock`` uses :class:`MockDriver` for web/control testing without GPIO.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+from .config import ControlConfig, HardwareConfig, ServoConfig
+
+
+@dataclass
+class Command:
+    left: int = 0
+    right: int = 0
+    servo_angle: Optional[int] = None
+
+
+def constrain(value: int, low: int, high: int) -> int:
+    return max(low, min(high, value))
+
+
+def _signed_magnitude(value: int, invert: bool) -> int:
+    return -value if invert else value
+
+
+def apply_command(cmd: Command, control: ControlConfig, servo_cfg: ServoConfig,
+                  current_angle: int) -> tuple[int, int, int, int, int]:
+    """Return ``(left_duty, left_backward, right_duty, right_backward, angle)``.
+
+    ``left_duty`` / ``right_duty`` are 0..255 PWM duty cycles applied to
+    IN1/IN3. ``left_backward`` / ``right_backward`` are 0/1 selects for
+    IN2/IN4 (0 = forward, 1 = backward). ``angle`` is the clamped servo
+    angle for this tick.
+    """
+    left_signed = _signed_magnitude(cmd.left, control.left_invert)
+    right_signed = _signed_magnitude(cmd.right, control.right_invert)
+
+    def resolve(signed: int) -> tuple[int, int]:
+        if signed == 0:
+            return 0, 0
+        magnitude = constrain(abs(signed), 1, 255)
+        if magnitude < control.min_pwm:
+            magnitude = control.min_pwm
+        magnitude = constrain(magnitude, 0, control.max_pwm)
+        backward = 1 if signed < 0 else 0
+        return magnitude, backward
+
+    left_duty, left_backward = resolve(left_signed)
+    right_duty, right_backward = resolve(right_signed)
+
+    angle = current_angle
+    if cmd.servo_angle is not None:
+        angle = constrain(int(round(cmd.servo_angle)), servo_cfg.min_angle, servo_cfg.max_angle)
+    return left_duty, left_backward, right_duty, right_backward, angle
+
+
+def servo_duty_percent(angle: int, servo_cfg: ServoConfig) -> float:
+    angle = constrain(int(angle), servo_cfg.min_angle, servo_cfg.max_angle)
+    span = servo_cfg.max_angle - servo_cfg.min_angle
+    if span <= 0:
+        return 7.5
+    return 2.5 + (angle - servo_cfg.min_angle) / span * 10.0
+
+
+def servo_pulse_ms(angle: int, servo_cfg: ServoConfig) -> float:
+    return servo_duty_percent(angle, servo_cfg) / 100.0 * (1000.0 / servo_cfg.frequency_hz)
+
+
+class LgpioDriver:
+    """Real driver using ``lgpio`` on Raspberry Pi OS Bookworm or newer."""
+
+    def __init__(self, control: ControlConfig, hardware: HardwareConfig,
+                 servo_cfg: ServoConfig) -> None:
+        import lgpio  # type: ignore
+
+        self._lgpio = lgpio
+        self.control = control
+        self.hardware = hardware
+        self.servo_cfg = servo_cfg
+        self.current_angle = servo_cfg.center_angle
+
+        self._chip = lgpio.gpiochip_open(0)
+        pins = [
+            hardware.left_pwm_pin,
+            hardware.left_dir_pin,
+            hardware.right_pwm_pin,
+            hardware.right_dir_pin,
+            hardware.servo_pin,
+        ]
+        for pin in pins:
+            lgpio.gpio_claim_output(self._chip, pin, 0)
+        lgpio.tx_pwm(self._chip, hardware.servo_pin, servo_cfg.frequency_hz,
+                     servo_duty_percent(self.current_angle, servo_cfg))
+
+    def apply(self, cmd: Command) -> Command:
+        lg = self._lgpio
+        left_duty, left_b, right_duty, right_b, angle = apply_command(
+            cmd, self.control, self.servo_cfg, self.current_angle
+        )
+        lg.gpio_write(self._chip, self.hardware.left_dir_pin, left_b)
+        lg.gpio_write(self._chip, self.hardware.right_dir_pin, right_b)
+        if left_duty > 0:
+            lg.tx_pwm(self._chip, self.hardware.left_pwm_pin,
+                      self.hardware.pwm_frequency_hz, left_duty * 100 / 255)
+        else:
+            lg.tx_pwm(self._chip, self.hardware.left_pwm_pin,
+                      self.hardware.pwm_frequency_hz, 0)
+        if right_duty > 0:
+            lg.tx_pwm(self._chip, self.hardware.right_pwm_pin,
+                      self.hardware.pwm_frequency_hz, right_duty * 100 / 255)
+        else:
+            lg.tx_pwm(self._chip, self.hardware.right_pwm_pin,
+                      self.hardware.pwm_frequency_hz, 0)
+        if cmd.servo_angle is not None:
+            self.current_angle = angle
+            lg.tx_pwm(self._chip, self.hardware.servo_pin,
+                      self.servo_cfg.frequency_hz,
+                      servo_duty_percent(angle, self.servo_cfg))
+        return cmd
+
+    def stop(self) -> None:
+        lg = self._lgpio
+        for pin in (self.hardware.left_pwm_pin, self.hardware.right_pwm_pin):
+            lg.tx_pwm(self._chip, pin, self.hardware.pwm_frequency_hz, 0)
+        for pin in (self.hardware.left_dir_pin, self.hardware.right_dir_pin):
+            lg.gpio_write(self._chip, pin, 0)
+
+    def close(self) -> None:
+        self.stop()
+        self._lgpio.gpiochip_close(self._chip)
+
+
+class MockDriver:
+    """In-memory driver used for web testing without GPIO hardware."""
+
+    def __init__(self, control: ControlConfig, hardware: HardwareConfig,
+                 servo_cfg: ServoConfig) -> None:
+        self.control = control
+        self.hardware = hardware
+        self.servo_cfg = servo_cfg
+        self.current_angle = servo_cfg.center_angle
+        self.last: Command = Command()
+        self.state: tuple[int, int, int, int, int] = (0, 0, 0, 0, servo_cfg.center_angle)
+        self.stops = 0
+
+    def apply(self, cmd: Command) -> Command:
+        self.state = apply_command(cmd, self.control, self.servo_cfg, self.current_angle)
+        self.current_angle = self.state[4]
+        self.last = cmd
+        return cmd
+
+    def stop(self) -> None:
+        self.stops += 1
+        self.state = (0, 0, 0, 0, self.current_angle)
+        self.last = Command(servo_angle=self.current_angle)
+
+    def close(self) -> None:
+        self.stop()
+
+
+def build_driver(control: ControlConfig, hardware: HardwareConfig,
+                 servo_cfg: ServoConfig, mock: bool):
+    if mock:
+        return MockDriver(control, hardware, servo_cfg)
+    try:
+        return LgpioDriver(control, hardware, servo_cfg)
+    except Exception as exc:  # pragma: no cover - depends on hardware
+        raise RuntimeError(
+            "Failed to initialise GPIO hardware. Install lgpio "
+            "(sudo apt install python3-lgpio), run on a Raspberry Pi, "
+            f"or pass --mock. Original error: {exc}"
+        ) from exc

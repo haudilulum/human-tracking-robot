@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Human Tracking Robot</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: #0e1117; color: #e6edf3; display: flex; min-height: 100vh; }
+  aside { width: 300px; padding: 1.25rem; background: #161b22; border-right: 1px solid #30363d;
+          display: flex; flex-direction: column; gap: 1rem; }
+  h1 { font-size: 1.15rem; margin: 0; }
+  .status { font-size: 0.9rem; line-height: 1.55; }
+  .badge { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px;
+           font-size: 0.78rem; font-weight: 600; }
+  .badge.on  { background: #1f6feb; color: #fff; }
+  .badge.off { background: #30363d; color: #9aa4b2; }
+  button { font: inherit; padding: 0.6rem 0.9rem; border: 1px solid #30363d;
+           background: #21262d; color: inherit; border-radius: 6px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #30363d; }
+  button.danger { border-color: #f85149; color: #f85149; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+  .frame-wrap { position: relative; width: min(100%, 960px); aspect-ratio: 4 / 3;
+                border: 1px solid #30363d; border-radius: 8px; overflow: hidden; }
+  img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: crosshair; }
+  .hint { font-size: 0.85rem; color: #9aa4b2; margin-top: 0.5rem; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Human Tracking Robot</h1>
+  <div class="status">
+    Target: <span id="target-state" class="badge off">unlocked</span><br>
+    Detections: <span id="det-count">0</span><br>
+    Servo: <span id="servo">90°</span><br>
+    Driver: <span id="driver">–</span>
+  </div>
+  <button id="btn-unlock" disabled>Unlock target</button>
+  <button id="btn-estop" class="danger">Emergency stop</button>
+  <p class="hint">Klik tubuh orang pada video untuk mengunci target. Robot akan mengikuti sampai tombol Unlock / Emergency stop ditekan.</p>
+</aside>
+<main>
+  <div class="frame-wrap">
+    <img id="stream" src="/video_feed" alt="camera stream">
+  </div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let locked = false;
+
+  $("stream").addEventListener("click", async (ev) => {
+    const rect = ev.currentTarget.getBoundingClientRect();
+    const img = ev.currentTarget;
+    const scaleX = img.naturalWidth / rect.width || 1;
+    const scaleY = img.naturalHeight / rect.height || 1;
+    const x = (ev.clientX - rect.left) * scaleX;
+    const y = (ev.clientY - rect.top) * scaleY;
+    const res = await fetch("/lock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ x, y }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert("Lock gagal: " + (err.error || res.status));
+    }
+  });
+
+  $("btn-unlock").addEventListener("click", async () => {
+    await fetch("/unlock", { method: "POST" });
+  });
+  $("btn-estop").addEventListener("click", async () => {
+    await fetch("/emergency_stop", { method: "POST" });
+  });
+
+  async function poll() {
+    try {
+      const state = await (await fetch("/state")).json();
+      locked = state.locked;
+      const badge = $("target-state");
+      if (state.locked && state.fresh) {
+        badge.textContent = "locked";
+        badge.className = "badge on";
+      } else if (state.locked) {
+        badge.textContent = "searching";
+        badge.className = "badge on";
+      } else {
+        badge.textContent = "unlocked";
+        badge.className = "badge off";
+      }
+      $("det-count").textContent = state.detections.length;
+      $("driver").textContent = state.mock ? "mock" : "gpio";
+      if (state.driver && typeof state.driver.servo_angle === "number") {
+        $("servo").textContent = state.driver.servo_angle + "°";
+      }
+      $("btn-unlock").disabled = !locked;
+    } catch (_) { /* keep polling */ }
+  }
+  setInterval(poll, 500);
+  poll();
+</script>
+</body>
+</html>

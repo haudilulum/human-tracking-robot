@@ -92,12 +92,17 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
             "camera_error": camera.last_error(),
         }
         if isinstance(driver, MockDriver):
+            st = driver.state  # (lf_d, lf_b, lr_d, lr_b, rf_d, rf_b, rr_d, rr_b, angle)
             state["driver"] = {
                 "type": "mock",
-                "left_duty": driver.state[0],
-                "left_backward": driver.state[1],
-                "right_duty": driver.state[2],
-                "right_backward": driver.state[3],
+                "left_front_duty": st[0],
+                "left_front_backward": st[1],
+                "left_rear_duty": st[2],
+                "left_rear_backward": st[3],
+                "right_front_duty": st[4],
+                "right_front_backward": st[5],
+                "right_rear_duty": st[6],
+                "right_rear_backward": st[7],
                 "servo_angle": driver.current_angle,
                 "stops": driver.stops,
             }

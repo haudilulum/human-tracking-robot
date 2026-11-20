@@ -36,10 +36,17 @@ servo:
   center_angle: 90
   degrees_per_frame: 35
 hardware:
-  left_pwm_pin: 18
-  left_dir_pin: 23
-  right_pwm_pin: 13
-  right_dir_pin: 27
+  # Dua driver L298N (4 kanal, tiap motor punya kanal sendiri).
+  # Driver kiri : IN1/IN2 = kiri-depan, IN3/IN4 = kiri-belakang
+  # Driver kanan: IN1/IN2 = kanan-depan, IN3/IN4 = kanan-belakang
+  left_front_pwm_pin: 17    # driver kiri, IN1 (PWM)
+  left_front_dir_pin: 27    # driver kiri, IN2 (arah)
+  left_rear_pwm_pin: 22     # driver kiri, IN3 (PWM)
+  left_rear_dir_pin: 23     # driver kiri, IN4 (arah)
+  right_front_pwm_pin: 5    # driver kanan, IN1 (PWM)
+  right_front_dir_pin: 6    # driver kanan, IN2 (arah)
+  right_rear_pwm_pin: 13    # driver kanan, IN3 (PWM)
+  right_rear_dir_pin: 19    # driver kanan, IN4 (arah)
   servo_pin: 12
   pwm_frequency_hz: 1000
   servo_frequency_hz: 50

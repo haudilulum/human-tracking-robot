@@ -12,21 +12,23 @@ Robot pelacak manusia berbasis Raspberry Pi, webcam, dua sisi motor DC, L298N mi
 - Mode aman: motor berhenti jika target hilang, kamera gagal, atau watchdog kontrol kedaluwarsa.
 - `--mock` untuk menjalankan web dan pengujian tanpa GPIO/camera hardware.
 
-## Wiring BCM
+## Wiring BCM (dua driver L298N, 4 motor)
 
-| Fungsi | GPIO |
-|---|---:|
-| L298N sisi kiri PWM | GPIO18 / IN1 |
-| L298N sisi kiri arah | GPIO23 / IN2 |
-| L298N sisi kanan PWM | GPIO13 / IN3 |
-| L298N sisi kanan arah | GPIO27 / IN4 |
-| Sinyal servo pan | GPIO12 |
+Dengan dua driver, tiap motor punya kanal sendiri — tidak ada motor paralel.
 
-Untuk arah motor yang terbalik, ubah `LEFT_INVERT` atau `RIGHT_INVERT` di `config.yaml`.
+| Motor | PWM (IN ganjil) | Arah (IN berpasangan) |
+|---|---|---|
+| Kiri-depan | GPIO17 / IN1 (driver kiri) | GPIO27 / IN2 |
+| Kiri-belakang | GPIO22 / IN3 (driver kiri) | GPIO23 / IN4 |
+| Kanan-depan | GPIO5 / IN1 (driver kanan) | GPIO6 / IN2 |
+| Kanan-belakang | GPIO13 / IN3 (driver kanan) | GPIO19 / IN4 |
+| Sinyal servo pan | GPIO12 | — |
 
-**Penting:** IN1/IN2 dan IN3/IN4 adalah pasangan input masing-masing kanal. Jangan menghubungkan PWM ke pin ENA/ENB karena modul yang dipakai tidak memilikinya. Motor kiri depan-belakang diparalelkan pada satu kanal dan motor kanan depan-belakang pada kanal lain hanya jika arus stall total masih aman.
+Untuk arah motor yang terbalik, ubah `left_invert` atau `right_invert` di `config.yaml`.
 
-Gunakan suplai motor terpisah untuk L298N dan buck converter 5 V terpisah untuk Raspberry Pi/servo. Satukan GND Raspberry Pi, L298N, buck converter, servo, dan negatif baterai motor. Jangan memberi daya servo dari GPIO.
+**Penting:** Tiap pasangan IN (IN1/IN2 dan IN3/IN4) adalah input satu kanal. Jangan menghubungkan PWM ke pin ENA/ENB karena modul L298N mini tidak memilikinya. Dengan dua driver, arus tiap kanal hanya satu motor sehingga lebih aman daripada memparalelkan dua motor. Tetap ukur arus stall dan pantau suhu driver saat pengujian awal.
+
+Gunakan suplai motor terpisah untuk kedua L298N dan buck converter 5 V terpisah untuk Raspberry Pi/servo. Satukan GND Raspberry Pi, kedua L298N, buck converter, servo, dan negatif baterai motor. Jangan memberi daya servo dari GPIO.
 
 ## Target platform: Raspberry Pi 3 Model B+
 

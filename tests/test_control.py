@@ -23,26 +23,35 @@ class ApplyCommandTest(unittest.TestCase):
 
     def test_zero_stops_motor(self):
         state = apply_command(Command(), self.control, self.servo, 90)
-        self.assertEqual((0, 0, 0, 0, 90), state)
+        self.assertEqual((0, 0, 0, 0, 0, 0, 0, 0, 90), state)
 
     def test_sub_min_pwm_is_lifted(self):
         state = apply_command(Command(left=1, right=1), self.control, self.servo, 90)
-        self.assertEqual(state[0], self.control.min_pwm)
-        self.assertEqual(state[2], self.control.min_pwm)
+        # lf_d, lr_d, rf_d, rr_d terangkat ke min_pwm; arah maju (b=0).
+        self.assertEqual(state[0], self.control.min_pwm)  # left-front duty
+        self.assertEqual(state[2], self.control.min_pwm)  # left-rear duty
+        self.assertEqual(state[4], self.control.min_pwm)  # right-front duty
+        self.assertEqual(state[6], self.control.min_pwm)  # right-rear duty
         self.assertEqual(state[1], 0)
         self.assertEqual(state[3], 0)
+        self.assertEqual(state[5], 0)
+        self.assertEqual(state[7], 0)
 
     def test_negative_drives_backward(self):
         state = apply_command(Command(left=-120, right=-120), self.control, self.servo, 90)
         self.assertEqual(state[0], 120)
-        self.assertEqual(state[1], 1)
+        self.assertEqual(state[1], 1)  # left-front backward
         self.assertEqual(state[2], 120)
-        self.assertEqual(state[3], 1)
+        self.assertEqual(state[3], 1)  # left-rear backward
+        self.assertEqual(state[4], 120)
+        self.assertEqual(state[5], 1)  # right-front backward
+        self.assertEqual(state[6], 120)
+        self.assertEqual(state[7], 1)  # right-rear backward
 
     def test_duty_never_exceeds_max(self):
         state = apply_command(Command(left=10_000, right=10_000), self.control, self.servo, 90)
         self.assertEqual(state[0], self.control.max_pwm)
-        self.assertEqual(state[2], self.control.max_pwm)
+        self.assertEqual(state[4], self.control.max_pwm)
 
     def test_invert_flips_direction(self):
         forward = apply_command(Command(left=120), self.control, self.servo, 90)
@@ -53,9 +62,9 @@ class ApplyCommandTest(unittest.TestCase):
 
     def test_servo_angle_is_clamped(self):
         state = apply_command(Command(servo_angle=999), self.control, self.servo, 90)
-        self.assertEqual(state[4], self.servo.max_angle)
+        self.assertEqual(state[8], self.servo.max_angle)
         state = apply_command(Command(servo_angle=-50), self.control, self.servo, 90)
-        self.assertEqual(state[4], self.servo.min_angle)
+        self.assertEqual(state[8], self.servo.min_angle)
 
 
 class TargetControllerTest(unittest.TestCase):
@@ -156,10 +165,14 @@ class MockDriverTest(unittest.TestCase):
 class ConfigTest(unittest.TestCase):
     def test_load_default(self):
         config = load_config(CONFIG_PATH)
-        self.assertEqual(config.hardware.left_pwm_pin, 18)
-        self.assertEqual(config.hardware.left_dir_pin, 23)
-        self.assertEqual(config.hardware.right_pwm_pin, 13)
-        self.assertEqual(config.hardware.right_dir_pin, 27)
+        self.assertEqual(config.hardware.left_front_pwm_pin, 17)
+        self.assertEqual(config.hardware.left_front_dir_pin, 27)
+        self.assertEqual(config.hardware.left_rear_pwm_pin, 22)
+        self.assertEqual(config.hardware.left_rear_dir_pin, 23)
+        self.assertEqual(config.hardware.right_front_pwm_pin, 5)
+        self.assertEqual(config.hardware.right_front_dir_pin, 6)
+        self.assertEqual(config.hardware.right_rear_pwm_pin, 13)
+        self.assertEqual(config.hardware.right_rear_dir_pin, 19)
         self.assertEqual(config.servo.pin, 12)
 
 

@@ -54,10 +54,14 @@ class ServoConfig:
 
 @dataclass
 class HardwareConfig:
-    left_pwm_pin: int
-    left_dir_pin: int
-    right_pwm_pin: int
-    right_dir_pin: int
+    left_front_pwm_pin: int
+    left_front_dir_pin: int
+    left_rear_pwm_pin: int
+    left_rear_dir_pin: int
+    right_front_pwm_pin: int
+    right_front_dir_pin: int
+    right_rear_pwm_pin: int
+    right_rear_dir_pin: int
     servo_pin: int
     pwm_frequency_hz: int
     servo_frequency_hz: int

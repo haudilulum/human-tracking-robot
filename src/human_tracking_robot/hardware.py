@@ -39,13 +39,14 @@ def _signed_magnitude(value: int, invert: bool) -> int:
 
 
 def apply_command(cmd: Command, control: ControlConfig, servo_cfg: ServoConfig,
-                  current_angle: int) -> tuple[int, int, int, int, int]:
-    """Return ``(left_duty, left_backward, right_duty, right_backward, angle)``.
+                  current_angle: int) -> tuple[int, int, int, int, int, int, int, int, int]:
+    """Return ``(lf_duty, lf_b, lr_duty, lr_b, rf_duty, rf_b, rr_duty, rr_b, angle)``.
 
-    ``left_duty`` / ``right_duty`` are 0..255 PWM duty cycles applied to
-    IN1/IN3. ``left_backward`` / ``right_backward`` are 0/1 selects for
-    IN2/IN4 (0 = forward, 1 = backward). ``angle`` is the clamped servo
-    angle for this tick.
+    Dengan dua driver L298N, tiap motor punya kanal sendiri:
+    ``lf`` = kiri-depan, ``lr`` = kiri-belakang, ``rf`` = kanan-depan,
+    ``rr`` = kanan-belakang. ``*_duty`` adalah PWM 0..255 ke pin IN ganjil,
+    ``*_b`` adalah 0/1 untuk pin IN berpasangan (0 = maju, 1 = mundur).
+    ``angle`` adalah sudut servo yang sudah di-clamp.
     """
     left_signed = _signed_magnitude(cmd.left, control.left_invert)
     right_signed = _signed_magnitude(cmd.right, control.right_invert)
@@ -60,13 +61,16 @@ def apply_command(cmd: Command, control: ControlConfig, servo_cfg: ServoConfig,
         backward = 1 if signed < 0 else 0
         return magnitude, backward
 
-    left_duty, left_backward = resolve(left_signed)
-    right_duty, right_backward = resolve(right_signed)
+    # Kiri-depan & kiri-belakang menerima perintah sisi kiri; kanan idem.
+    lf_duty, lf_b = resolve(left_signed)
+    lr_duty, lr_b = resolve(left_signed)
+    rf_duty, rf_b = resolve(right_signed)
+    rr_duty, rr_b = resolve(right_signed)
 
     angle = current_angle
     if cmd.servo_angle is not None:
         angle = constrain(int(round(cmd.servo_angle)), servo_cfg.min_angle, servo_cfg.max_angle)
-    return left_duty, left_backward, right_duty, right_backward, angle
+    return lf_duty, lf_b, lr_duty, lr_b, rf_duty, rf_b, rr_duty, rr_b, angle
 
 
 def servo_duty_percent(angle: int, servo_cfg: ServoConfig) -> float:
@@ -96,10 +100,14 @@ class LgpioDriver:
 
         self._chip = lgpio.gpiochip_open(0)
         pins = [
-            hardware.left_pwm_pin,
-            hardware.left_dir_pin,
-            hardware.right_pwm_pin,
-            hardware.right_dir_pin,
+            hardware.left_front_pwm_pin,
+            hardware.left_front_dir_pin,
+            hardware.left_rear_pwm_pin,
+            hardware.left_rear_dir_pin,
+            hardware.right_front_pwm_pin,
+            hardware.right_front_dir_pin,
+            hardware.right_rear_pwm_pin,
+            hardware.right_rear_dir_pin,
             hardware.servo_pin,
         ]
         for pin in pins:
@@ -109,35 +117,39 @@ class LgpioDriver:
 
     def apply(self, cmd: Command) -> Command:
         lg = self._lgpio
-        left_duty, left_b, right_duty, right_b, angle = apply_command(
+        lf_d, lf_b, lr_d, lr_b, rf_d, rf_b, rr_d, rr_b, angle = apply_command(
             cmd, self.control, self.servo_cfg, self.current_angle
         )
-        lg.gpio_write(self._chip, self.hardware.left_dir_pin, left_b)
-        lg.gpio_write(self._chip, self.hardware.right_dir_pin, right_b)
-        if left_duty > 0:
-            lg.tx_pwm(self._chip, self.hardware.left_pwm_pin,
-                      self.hardware.pwm_frequency_hz, left_duty * 100 / 255)
-        else:
-            lg.tx_pwm(self._chip, self.hardware.left_pwm_pin,
-                      self.hardware.pwm_frequency_hz, 0)
-        if right_duty > 0:
-            lg.tx_pwm(self._chip, self.hardware.right_pwm_pin,
-                      self.hardware.pwm_frequency_hz, right_duty * 100 / 255)
-        else:
-            lg.tx_pwm(self._chip, self.hardware.right_pwm_pin,
-                      self.hardware.pwm_frequency_hz, 0)
+        hw = self.hardware
+        freq = hw.pwm_frequency_hz
+        # Arah tiap motor (pin IN berpasangan).
+        lg.gpio_write(self._chip, hw.left_front_dir_pin, lf_b)
+        lg.gpio_write(self._chip, hw.left_rear_dir_pin, lr_b)
+        lg.gpio_write(self._chip, hw.right_front_dir_pin, rf_b)
+        lg.gpio_write(self._chip, hw.right_rear_dir_pin, rr_b)
+        # PWM tiap motor.
+        for pin, duty in (
+            (hw.left_front_pwm_pin, lf_d),
+            (hw.left_rear_pwm_pin, lr_d),
+            (hw.right_front_pwm_pin, rf_d),
+            (hw.right_rear_pwm_pin, rr_d),
+        ):
+            lg.tx_pwm(self._chip, pin, freq, duty * 100 / 255 if duty > 0 else 0)
         if cmd.servo_angle is not None:
             self.current_angle = angle
-            lg.tx_pwm(self._chip, self.hardware.servo_pin,
+            lg.tx_pwm(self._chip, hw.servo_pin,
                       self.servo_cfg.frequency_hz,
                       servo_duty_percent(angle, self.servo_cfg))
         return cmd
 
     def stop(self) -> None:
         lg = self._lgpio
-        for pin in (self.hardware.left_pwm_pin, self.hardware.right_pwm_pin):
-            lg.tx_pwm(self._chip, pin, self.hardware.pwm_frequency_hz, 0)
-        for pin in (self.hardware.left_dir_pin, self.hardware.right_dir_pin):
+        hw = self.hardware
+        for pin in (hw.left_front_pwm_pin, hw.left_rear_pwm_pin,
+                    hw.right_front_pwm_pin, hw.right_rear_pwm_pin):
+            lg.tx_pwm(self._chip, pin, hw.pwm_frequency_hz, 0)
+        for pin in (hw.left_front_dir_pin, hw.left_rear_dir_pin,
+                    hw.right_front_dir_pin, hw.right_rear_dir_pin):
             lg.gpio_write(self._chip, pin, 0)
 
     def close(self) -> None:
@@ -155,7 +167,9 @@ class MockDriver:
         self.servo_cfg = servo_cfg
         self.current_angle = servo_cfg.center_angle
         self.last: Command = Command()
-        self.state: tuple[int, int, int, int, int] = (0, 0, 0, 0, servo_cfg.center_angle)
+        self.state: tuple[int, ...] = (
+            0, 0, 0, 0, 0, 0, 0, 0, servo_cfg.center_angle
+        )
         self.stops = 0
 
     def apply(self, cmd: Command) -> Command:

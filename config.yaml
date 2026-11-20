@@ -23,7 +23,6 @@ control:
   forward_pwm: 105
   reverse_pwm: 90
   turn_pwm: 85
-  min_pwm: 60
   max_pwm: 180
   proportional_turn: 150
   proportional_distance: 0.55

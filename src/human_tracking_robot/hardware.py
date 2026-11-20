@@ -54,10 +54,7 @@ def apply_command(cmd: Command, control: ControlConfig, servo_cfg: ServoConfig,
     def resolve(signed: int) -> tuple[int, int]:
         if signed == 0:
             return 0, 0
-        magnitude = constrain(abs(signed), 1, 255)
-        if magnitude < control.min_pwm:
-            magnitude = control.min_pwm
-        magnitude = constrain(magnitude, 0, control.max_pwm)
+        magnitude = constrain(abs(signed), 0, control.max_pwm)
         backward = 1 if signed < 0 else 0
         return magnitude, backward
 

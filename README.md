@@ -90,7 +90,7 @@ Kontrol motor bersifat konservatif dan bukan pengganti emergency stop fisik. Let
 
 ## Konfigurasi utama
 
-`config.yaml` berisi pin, batas PWM, parameter deteksi, servo, dan kontrol. Nilai `min_pwm` adalah PWM minimum efektif motor; sesuaikan berdasarkan pengujian motor. Jangan langsung memasang dua motor paralel sebelum mengukur arus stall dan suhu driver.
+`config.yaml` berisi pin, batas PWM, parameter deteksi, servo, dan kontrol. PWM yang diperintahkan oleh kontroler dipakai apa adanya oleh driver; deadband motor ditentukan oleh hardware motor/driver, bukan dipaksakan oleh software. Jangan langsung menjalankan robot sebelum mengukur arus stall dan memantau suhu driver.
 
 ## Pengujian
 

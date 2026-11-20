@@ -118,7 +118,6 @@ class TargetController:
                 left, right = magnitude, -magnitude
         elif abs(distance_error) > control.distance_tolerance_px:
             magnitude = int(abs(distance_error) * control.proportional_distance)
-            magnitude = max(magnitude, control.min_pwm)
             magnitude = min(magnitude, control.max_pwm)
             if distance_error > 0:
                 # target taller than desired -> robot is too close -> back off

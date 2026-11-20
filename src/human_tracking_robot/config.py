@@ -33,7 +33,6 @@ class ControlConfig:
     forward_pwm: int
     reverse_pwm: int
     turn_pwm: int
-    min_pwm: int
     max_pwm: int
     proportional_turn: float
     proportional_distance: float
@@ -88,8 +87,6 @@ def load_config(path) -> AppConfig:
     control = ControlConfig(**raw["control"])
     if control.max_pwm > 255:
         raise ValueError("max_pwm must be <= 255")
-    if not (0 < control.min_pwm <= control.max_pwm):
-        raise ValueError("min_pwm must be positive and <= max_pwm")
     for name, value in (
         ("forward_pwm", control.forward_pwm),
         ("reverse_pwm", control.reverse_pwm),

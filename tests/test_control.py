@@ -25,13 +25,14 @@ class ApplyCommandTest(unittest.TestCase):
         state = apply_command(Command(), self.control, self.servo, 90)
         self.assertEqual((0, 0, 0, 0, 0, 0, 0, 0, 90), state)
 
-    def test_sub_min_pwm_is_lifted(self):
+    def test_small_pwm_is_preserved(self):
         state = apply_command(Command(left=1, right=1), self.control, self.servo, 90)
-        # lf_d, lr_d, rf_d, rr_d terangkat ke min_pwm; arah maju (b=0).
-        self.assertEqual(state[0], self.control.min_pwm)  # left-front duty
-        self.assertEqual(state[2], self.control.min_pwm)  # left-rear duty
-        self.assertEqual(state[4], self.control.min_pwm)  # right-front duty
-        self.assertEqual(state[6], self.control.min_pwm)  # right-rear duty
+        # Human tracking memakai duty yang diperintahkan; deadband ditentukan
+        # oleh motor/driver, bukan dipaksakan oleh software.
+        self.assertEqual(state[0], 1)  # left-front duty
+        self.assertEqual(state[2], 1)  # left-rear duty
+        self.assertEqual(state[4], 1)  # right-front duty
+        self.assertEqual(state[6], 1)  # right-rear duty
         self.assertEqual(state[1], 0)
         self.assertEqual(state[3], 0)
         self.assertEqual(state[5], 0)
@@ -156,7 +157,12 @@ class MockDriverTest(unittest.TestCase):
     def test_stop_increments_counter(self):
         config = load_config(CONFIG_PATH)
         driver = MockDriver(config.control, config.hardware, config.servo)
-        driver.apply(Command(left=120, right=120))
+        driver.apply(Command(left=1, right=1))
+        # Duty kecil tetap dipertahankan apa adanya.
+        self.assertEqual(driver.state[0], 1)
+        self.assertEqual(driver.state[2], 1)
+        self.assertEqual(driver.state[4], 1)
+        self.assertEqual(driver.state[6], 1)
         driver.stop()
         self.assertEqual(driver.stops, 1)
         self.assertEqual(driver.state[0], 0)

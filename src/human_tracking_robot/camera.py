@@ -33,8 +33,19 @@ class CameraService:
         self._cap = None
 
         if not mock:
-            self._hog = cv2.HOGDescriptor()
-            self._hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
+            self._init_hog()
+
+    def _init_hog(self) -> None:
+        hog_cls = getattr(cv2, "HOGDescriptor", None)
+        default_detector = getattr(cv2, "HOGDescriptor_getDefaultPeopleDetector", None)
+        if hog_cls is None or default_detector is None:
+            raise RuntimeError(
+                "OpenCV ini tidak menyediakan HOG people detector "
+                "(diperlukan deteksi orang). Install opencv-python versi 4.x: "
+                "pip install 'opencv-python>=4.9,<5'"
+            )
+        self._hog = hog_cls()
+        self._hog.setSVMDetector(default_detector())
 
     def start(self) -> None:
         if self._running:

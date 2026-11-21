@@ -178,6 +178,28 @@ class EntryPointTest(unittest.TestCase):
         self.assertEqual(args.camera, 1)
 
 
+class HogAvailabilityTest(unittest.TestCase):
+    def test_missing_hog_raises_actionable_error(self):
+        import human_tracking_robot.camera as camera_module
+
+        config = load_config(CONFIG_PATH)
+        real_cv2 = camera_module.cv2
+
+        class FakeCv2WithoutHog:
+            pass
+
+        camera_module.cv2 = FakeCv2WithoutHog
+        try:
+            with self.assertRaises(RuntimeError) as ctx:
+                camera_module.CameraService(config)
+        finally:
+            camera_module.cv2 = real_cv2
+
+        message = str(ctx.exception)
+        self.assertIn("HOG", message)
+        self.assertIn("opencv-python", message)
+
+
 class ConfigTest(unittest.TestCase):
     def test_load_default(self):
         config = load_config(CONFIG_PATH)

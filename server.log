@@ -1,0 +1,10 @@
+2026-11-21 19:33:22,362 INFO htr: Running in MOCK mode: GPIO and camera are simulated.
+2026-11-21 19:33:22,389 INFO htr: Serving on http://0.0.0.0:8021
+ * Serving Flask app 'src.human_tracking_robot.web'
+ * Debug mode: off
+2026-11-21 19:33:22,414 INFO werkzeug: [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:8021
+ * Running on http://192.168.0.107:8021
+2026-11-21 19:33:22,414 INFO werkzeug: [33mPress CTRL+C to quit[0m
+2026-11-21 19:33:46,333 INFO werkzeug: 127.0.0.1 - - [21/Nov/2026 19:33:46] "GET /video_feed HTTP/1.1" 200 -

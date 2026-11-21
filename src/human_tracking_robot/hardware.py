@@ -171,13 +171,13 @@ class MockDriver:
 
     def apply(self, cmd: Command) -> Command:
         self.state = apply_command(cmd, self.control, self.servo_cfg, self.current_angle)
-        self.current_angle = self.state[4]
+        self.current_angle = self.state[8]
         self.last = cmd
         return cmd
 
     def stop(self) -> None:
         self.stops += 1
-        self.state = (0, 0, 0, 0, self.current_angle)
+        self.state = (0, 0, 0, 0, 0, 0, 0, 0, self.current_angle)
         self.last = Command(servo_angle=self.current_angle)
 
     def close(self) -> None:

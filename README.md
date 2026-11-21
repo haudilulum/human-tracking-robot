@@ -10,7 +10,8 @@ Robot pelacak manusia berbasis Raspberry Pi, webcam, dua sisi motor DC, L298N mi
 - Dua sisi motor mengikuti target melalui kontrol diferensial.
 - PWM diberikan langsung ke `IN1` dan `IN3`; `IN2` dan `IN4` dipakai sebagai pasangan arah.
 - Mode aman: motor berhenti jika target hilang, kamera gagal, atau watchdog kontrol kedaluwarsa.
-- `--mock` untuk menjalankan web dan pengujian tanpa GPIO/camera hardware.
+- `--mock` untuk menjalankan web tanpa GPIO maupun kamera hardware (kamera sintetis).
+- `--mock-motors` untuk memakai kamera laptop/webcam nyata dengan motor dan servo tetap disimulasikan.
 
 ## Wiring BCM (dua driver L298N, 4 motor)
 
@@ -61,6 +62,18 @@ Tanpa hardware:
 
 ```bash
 python3 -m src.human_tracking_robot --mock
+```
+
+Dengan kamera laptop/webcam tetapi tanpa motor dan GPIO:
+
+```bash
+python3 -m src.human_tracking_robot --mock-motors
+```
+
+Jika kamera laptop bukan indeks `0`:
+
+```bash
+python3 -m src.human_tracking_robot --mock-motors --camera 1
 ```
 
 Dengan Raspberry Pi dan webcam USB:

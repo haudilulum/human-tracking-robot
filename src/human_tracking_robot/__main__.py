@@ -1,9 +1,10 @@
 """Entry point for the human tracking robot.
 
 Usage:
-    python3 -m src.human_tracking_robot            # real GPIO + camera
-    python3 -m src.human_tracking_robot --mock     # no GPIO/camera needed
-    python3 -m src.human_tracking_robot --camera 1 # pick a different webcam
+    python3 -m src.human_tracking_robot                 # real GPIO + camera
+    python3 -m src.human_tracking_robot --mock          # simulated GPIO + camera
+    python3 -m src.human_tracking_robot --mock-motors   # real camera + simulated GPIO
+    python3 -m src.human_tracking_robot --camera 1      # pick a different webcam
 """
 
 from __future__ import annotations
@@ -25,6 +26,11 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Human tracking robot (Raspberry Pi + webcam + L298N mini + SG90)")
     parser.add_argument("--config", default=default_config_path(), help="Path to YAML config")
     parser.add_argument("--mock", action="store_true", help="Run without GPIO or camera hardware")
+    parser.add_argument(
+        "--mock-motors",
+        action="store_true",
+        help="Real camera + simulated GPIO (laptop testing without motor hardware)",
+    )
     parser.add_argument("--camera", type=int, default=None, help="Override camera device index")
     parser.add_argument("--host", default=None, help="Override bind host")
     parser.add_argument("--port", type=int, default=None, help="Override bind port")
@@ -50,10 +56,16 @@ def main(argv=None) -> int:
 
     if args.mock:
         log.info("Running in MOCK mode: GPIO and camera are simulated.")
+    elif args.mock_motors:
+        log.info("Running with MOCK MOTORS: real camera, simulated GPIO.")
+    else:
+        log.info("Running in FULL mode: real GPIO and camera.")
 
-    camera = CameraService(config, mock=args.mock)
+    mock_driver = args.mock or args.mock_motors
+    mock_camera = args.mock
+    camera = CameraService(config, mock=mock_camera)
     controller = TargetController(config.control)
-    driver = build_driver(config.control, config.hardware, config.servo, args.mock)
+    driver = build_driver(config.control, config.hardware, config.servo, mock=mock_driver)
 
     stop_event = threading.Event()
 
@@ -61,7 +73,10 @@ def main(argv=None) -> int:
         log.info("Received signal %s, shutting down.", signum)
         stop_event.set()
 
-    signal.signal(signal.SIGINT, _shutdown)
+    # Hanya SIGTERM yang ditangani manual. SIGINT (Ctrl+C) dibiarkan default
+    # supaya KeyboardInterrupt muncul di thread utama — jika SIGINT ditimpa
+    # seperti sebelumnya, Flask tidak pernah berhenti karena app.run() tidak
+    # mengecek stop_event (Ctrl+C sekali hanya mencetak log, server tetap jalan).
     signal.signal(signal.SIGTERM, _shutdown)
 
     try:
@@ -79,18 +94,35 @@ def main(argv=None) -> int:
     )
     control_thread.start()
 
-    app = create_app(config, camera, controller, driver, mock=args.mock)
+    app = create_app(config, camera, controller, driver, mock=mock_driver)
     log.info("Serving on http://%s:%d", config.host, config.port)
 
+    # Jalankan Flask di thread daemon; thread utama menunggu stop_event.
+    # Dengan begitu Ctrl+C / SIGTERM benar-benar menghentikan proses dan
+    # melanjutkan pembersihan (camera.stop, driver.close), bukan hanya logging.
+    http_thread = threading.Thread(
+        target=app.run,
+        kwargs={
+            "host": config.host,
+            "port": config.port,
+            "threaded": True,
+            "use_reloader": False,
+        },
+        name="http",
+        daemon=True,
+    )
+    http_thread.start()
+
     try:
-        # threaded=True so MJPEG stream doesn't block the JSON API.
-        app.run(host=config.host, port=config.port, threaded=True, use_reloader=False)
-    finally:
+        while not stop_event.is_set():
+            stop_event.wait(0.25)
+    except KeyboardInterrupt:
         stop_event.set()
-        control_thread.join(timeout=2.0)
-        camera.stop()
-        driver.close()
-        log.info("Shutdown complete.")
+
+    control_thread.join(timeout=2.0)
+    camera.stop()
+    driver.close()
+    log.info("Shutdown complete.")
     return 0
 
 

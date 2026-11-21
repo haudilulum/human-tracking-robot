@@ -165,7 +165,17 @@ class MockDriverTest(unittest.TestCase):
         self.assertEqual(driver.state[6], 1)
         driver.stop()
         self.assertEqual(driver.stops, 1)
-        self.assertEqual(driver.state[0], 0)
+        self.assertEqual(driver.state, (0, 0, 0, 0, 0, 0, 0, 0, 90))
+
+
+class EntryPointTest(unittest.TestCase):
+    def test_mock_motors_keeps_real_camera(self):
+        from human_tracking_robot.__main__ import parse_args
+
+        args = parse_args(["--mock-motors", "--camera", "1"])
+        self.assertTrue(args.mock_motors)
+        self.assertFalse(args.mock)
+        self.assertEqual(args.camera, 1)
 
 
 class ConfigTest(unittest.TestCase):

@@ -6,6 +6,8 @@ camera:
   fps: 15
   process_width: 480
   process_height: 360
+  # Geser kotak dengan optical flow di antara dua inferensi (~6 ms/frame).
+  flow_enabled: true
 detection:
   # YOLOv8n COCO: lebih akurat dari HOG, mendeteksi setengah badan/terpotong.
   model_path: models/yolov8n.onnx
@@ -30,6 +32,10 @@ control:
   proportional_distance: 0.55
   left_invert: false
   right_invert: false
+  # Kemiripan histogram torso minimal saat mengunci ulang target.
+  # Turunkan (mis. 0.40) kalau target sering lepas; naikkan (0.65) kalau
+  # robot malah mengunci orang lain yang bajunya mirip.
+  appearance_threshold: 0.55
 servo:
   pin: 12
   min_angle: 25

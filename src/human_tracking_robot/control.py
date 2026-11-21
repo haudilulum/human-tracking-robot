@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Sequence, Tuple
 
+from .appearance import Signature, blend_signature, signature_similarity
 from .config import ControlConfig
 from .hardware import Command
 
@@ -22,6 +23,8 @@ class Detection:
     w: float
     h: float
     weight: float
+    # Tanda tangan warna torso; None berarti gating penampilan tidak dipakai.
+    hist: Optional[Sequence[float]] = None
 
 
 def contains(detection: Detection, x: float, y: float) -> bool:
@@ -37,15 +40,19 @@ class TargetController:
         self.locked_box: Optional[tuple[float, float, float, float]] = None
         self.last_seen_at: float = 0.0
         self.last_height: Optional[float] = None
+        self.appearance: Optional[Signature] = None
 
-    def lock(self, x: float, y: float, w: float, h: float) -> None:
+    def lock(self, x: float, y: float, w: float, h: float,
+             hist: Optional[Sequence[float]] = None) -> None:
         self.locked_box = (float(x), float(y), float(w), float(h))
         self.last_height = float(h)
         self.last_seen_at = time.monotonic()
+        self.appearance = tuple(hist) if hist else None
 
     def unlock(self) -> None:
         self.locked_box = None
         self.last_height = None
+        self.appearance = None
 
     def is_locked(self) -> bool:
         return self.locked_box is not None
@@ -64,6 +71,12 @@ class TargetController:
         for det in detections:
             if not contains(det, cx, cy):
                 continue
+            # Gerbang penampilan: orang lain yang berada di posisi sama tetap
+            # ditolak kalau warna/pakaiannya berbeda dari target terkunci.
+            if self.appearance is not None and det.hist is not None:
+                similarity = signature_similarity(self.appearance, det.hist)
+                if similarity < self.control.appearance_threshold:
+                    continue
             distance = abs(det.x + det.w / 2.0 - cx) + abs(det.y + det.h / 2.0 - cy)
             if distance < best_distance:
                 best = det
@@ -76,6 +89,8 @@ class TargetController:
             self.locked_box = (detection.x, detection.y, detection.w, detection.h)
             self.last_height = detection.h
             self.last_seen_at = now
+            if detection.hist is not None:
+                self.appearance = blend_signature(self.appearance, detection.hist)
 
     def fresh(self, now: Optional[float] = None) -> bool:
         now = time.monotonic() if now is None else now

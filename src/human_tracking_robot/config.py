@@ -10,6 +10,8 @@ class CameraConfig:
     fps: int
     process_width: int
     process_height: int
+    # Geser kotak dengan optical flow di antara dua inferensi.
+    flow_enabled: bool = True
 
 
 @dataclass
@@ -38,6 +40,8 @@ class ControlConfig:
     left_invert: bool
     right_invert: bool
     center_angle_default: int = 90
+    # Ambang kemiripan penampilan (0..1) saat memilih ulang target.
+    appearance_threshold: float = 0.55
 
 
 @dataclass

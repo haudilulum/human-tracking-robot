@@ -105,6 +105,26 @@ Kamera dapat dipilih:
 python3 -m src.human_tracking_robot --camera 0 --config config.yaml
 ```
 
+## Pelacakan target
+
+Detektor hanya memberi kotak baru sekitar sekali per detik, jadi ada dua lapis
+pelacakan murah yang berjalan di setiap frame kamera:
+
+1. **Optical flow antar-deteksi** (`tracking.py`) — titik sudut di dalam kotak
+   dilacak dengan Lucas-Kanade pada frame skala 1/2, lalu kotak digeser sesuai
+   median pergeseran titik. Biaya ±6 ms/frame untuk 4 kotak. Hasilnya overlay
+   dan kontrol tetap mengikuti orang yang berjalan, bukan kotak basi. Matikan
+   dengan `camera.flow_enabled: false`.
+2. **Tanda tangan warna torso** (`appearance.py`) — histogram HSV bagian badan
+   (15%–65% tinggi kotak, 20%–80% lebar) dibandingkan dengan histogram saat
+   target dikunci. Kotak yang miripnya di bawah `control.appearance_threshold`
+   tidak dipakai untuk mengunci ulang, sehingga orang lain yang menutupi pusat
+   kotak lama tidak otomatis dianggap target.
+
+Keduanya bukan pengenal orang (re-ID). Dua orang dengan pakaian sangat mirip
+masih bisa tertukar; kalau itu masalah, naikkan ambang atau tambahkan model
+re-ID seperti OSNet.
+
 ## Perilaku kontrol
 
 - `target_x` di kiri frame: robot berbelok kiri.
@@ -137,6 +157,8 @@ src/human_tracking_robot/
 ├── config.py         # konfigurasi YAML
 ├── camera.py         # capture, deteksi, frame JPEG
 ├── control.py        # target lock dan kontrol diferensial
+├── appearance.py     # histogram HSV torso untuk gating target
+├── tracking.py       # optical flow antar-deteksi (Lucas-Kanade)
 ├── hardware.py       # driver GPIO/servo dan mock
 ├── web.py            # Flask API dan dashboard
 └── templates/index.html

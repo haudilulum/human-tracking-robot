@@ -33,6 +33,10 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
     camera_cfg = config.camera
     frame_w = camera_cfg.process_width
 
+    def public(det) -> dict:
+        """Detection untuk JSON; tanda tangan warna tetap internal."""
+        return {"x": det.x, "y": det.y, "w": det.w, "h": det.h, "weight": det.weight}
+
     @app.get("/")
     def index():
         return render_template("index.html", mock=mock)
@@ -81,8 +85,8 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
                 break
         if target is None:
             return jsonify({"ok": False, "error": "no detection under click"}), 404
-        controller.lock(target.x, target.y, target.w, target.h)
-        return jsonify({"ok": True, "target": target.__dict__})
+        controller.lock(target.x, target.y, target.w, target.h, hist=target.hist)
+        return jsonify({"ok": True, "target": public(target)})
 
     @app.post("/unlock")
     def unlock():
@@ -99,7 +103,7 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
         state = {
             "locked": locked,
             "fresh": fresh,
-            "detections": [d.__dict__ for d in detections],
+            "detections": [public(d) for d in detections],
             "frame": {"width": frame_w, "height": camera_cfg.process_height},
             "mock": mock,
             "camera_error": camera.last_error(),

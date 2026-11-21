@@ -18,9 +18,11 @@ from typing import List, Optional
 import cv2
 import numpy as np
 
+from .appearance import color_signature
 from .config import AppConfig
 from .control import Detection
 from .detector import YoloV8Detector, load_model_net
+from .tracking import BoxFlowTracker
 
 
 class CameraService:
@@ -38,6 +40,14 @@ class CameraService:
         self._error: Optional[str] = None
         self._cap = None
         self._detector: Optional[YoloV8Detector] = None
+        # Hasil detektor terbaru (kotak "resmi") dan pelacak flow yang
+        # menggesernya di antara dua inferensi.
+        self._detected: List[Detection] = []
+        self._detected_seq = 0
+        self._tracked_seq = -1
+        self._tracker = BoxFlowTracker(
+            enabled=getattr(config.camera, "flow_enabled", True)
+        )
 
         if not mock:
             self._init_detector()
@@ -86,11 +96,26 @@ class CameraService:
             if elapsed < interval:
                 time.sleep(interval - elapsed)
 
+    def _ensure_flow(self) -> None:
+        """Siapkan state pelacak; aman untuk objek yang dibuat tanpa __init__."""
+        if getattr(self, "_tracker", None) is None:
+            self._tracker = BoxFlowTracker(
+                enabled=getattr(self.config.camera, "flow_enabled", True)
+            )
+        if not hasattr(self, "_detected"):
+            self._detected = []
+        if not hasattr(self, "_detected_seq"):
+            self._detected_seq = 0
+        if not hasattr(self, "_tracked_seq"):
+            self._tracked_seq = -1
+
     def _tick(self) -> None:
         target_w = self.config.camera.process_width
         target_h = self.config.camera.process_height
         if self.mock:
             frame = self._synthetic_frame()
+            with self._lock:
+                detections = list(self._detections)
         else:
             ok, frame = self._cap.read()
             if not ok or frame is None:
@@ -100,13 +125,29 @@ class CameraService:
             # coordinate space regardless of the webcam's native resolution.
             if frame.shape[1] != target_w or frame.shape[0] != target_h:
                 frame = cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_AREA)
-        with self._lock:
-            detections = list(self._detections)
+            # Kotak detektor hanya diperbarui ~1x/detik; di antaranya kotak
+            # digeser optical flow supaya overlay dan kontrol tidak basi.
+            self._ensure_flow()
+            with self._lock:
+                seq = self._detected_seq
+                detected = list(self._detected)
+            if seq != self._tracked_seq:
+                self._tracked_seq = seq
+                detections = self._tracker.reset(frame, detected)
+            else:
+                detections = self._tracker.update(frame)
+            detections = [
+                Detection(d.x, d.y, d.w, d.h, d.weight, color_signature(frame, (d.x, d.y, d.w, d.h)))
+                for d in detections
+            ]
         jpeg = self._encode(frame, detections)
         with self._lock:
             self._latest_frame = frame
             self._latest_jpeg = jpeg
             self._pending_frame = frame.copy()
+            # Kontrol membaca deteksi lewat snapshot(); simpan hasil yang sudah
+            # digeser flow, bukan kotak basi dari inferensi terakhir.
+            self._detections = detections
 
     def _detect_loop(self) -> None:
         while self._running:
@@ -129,6 +170,9 @@ class CameraService:
             self._error = f"deteksi gagal: {exc}"
             return
         with self._lock:
+            self._ensure_flow()
+            self._detected = detections
+            self._detected_seq += 1
             self._detections = detections
 
     def _synthetic_frame(self) -> np.ndarray:

@@ -14,11 +14,10 @@ class CameraConfig:
 
 @dataclass
 class DetectionConfig:
-    scale: float
-    win_stride: List[int]
-    padding: List[int]
-    hit_threshold: float
-    min_weight: float
+    model_path: str
+    input_width: int
+    input_height: int
+    confidence: float
     min_height_px: int
     max_targets: int
 
@@ -78,11 +77,19 @@ class AppConfig:
 
 
 def load_config(path) -> AppConfig:
-    path = str(path)
-    with open(path, "r", encoding="utf-8") as f:
+    from pathlib import Path
+
+    path = Path(path).resolve()
+    with path.open("r", encoding="utf-8") as f:
         raw = yaml.safe_load(f)
     if not isinstance(raw, dict):
         raise ValueError("Config root must be a mapping")
+
+    detection_raw = dict(raw["detection"])
+    model_path = Path(detection_raw["model_path"])
+    if not model_path.is_absolute():
+        model_path = path.parent / model_path
+    detection_raw["model_path"] = str(model_path)
 
     control = ControlConfig(**raw["control"])
     if control.max_pwm > 255:
@@ -99,7 +106,7 @@ def load_config(path) -> AppConfig:
         host=str(raw["server"]["host"]),
         port=int(raw["server"]["port"]),
         camera=CameraConfig(**raw["camera"]),
-        detection=DetectionConfig(**raw["detection"]),
+        detection=DetectionConfig(**detection_raw),
         control=control,
         servo=ServoConfig(**raw["servo"]),
         hardware=HardwareConfig(**raw["hardware"]),

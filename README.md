@@ -4,7 +4,7 @@ Robot pelacak manusia berbasis Raspberry Pi, webcam, dua sisi motor DC, L298N mi
 
 ## Fitur
 
-- Deteksi manusia dari webcam menggunakan OpenCV HOG + SVM bawaan.
+- Deteksi manusia dari webcam menggunakan YOLOv8n via OpenCV DNN.
 - Klik kotak manusia pada web untuk mengunci target.
 - Servo pan mengikuti posisi horizontal target.
 - Dua sisi motor mengikuti target melalui kontrol diferensial.
@@ -12,6 +12,22 @@ Robot pelacak manusia berbasis Raspberry Pi, webcam, dua sisi motor DC, L298N mi
 - Mode aman: motor berhenti jika target hilang, kamera gagal, atau watchdog kontrol kedaluwarsa.
 - `--mock` untuk menjalankan web tanpa GPIO maupun kamera hardware (kamera sintetis).
 - `--mock-motors` untuk memakai kamera laptop/webcam nyata dengan motor dan servo tetap disimulasikan.
+
+## Detektor orang
+
+Menggunakan **YOLOv8n (ONNX, COCO)** via OpenCV DNN — bukan HOG lama.
+Keunggulan YOLOv8n vs HOG:
+- Mendeteksi orang yang terpotong (setengah badan, duduk, di balik meja).
+- Lebih tangguh terhadap oklusi parsial.
+- Jalan di OpenCV 4 dan 5 (tidak bergantung `HOGDescriptor`).
+
+Model (~13 MB) harus diunduh sekali:
+
+```bash
+python3 scripts/download_model.py
+```
+
+Jika unduhan gagal, pasang model ONNX secara manual di `models/yolov8n.onnx` dan ubah `model_path` di `config.yaml`.
 
 ## Wiring BCM (dua driver L298N, 4 motor)
 
@@ -36,8 +52,7 @@ Gunakan suplai motor terpisah untuk kedua L298N dan buck converter 5 V terpisah 
 Diuji secara desain pada Pi 3B+ (4x Cortex-A53 1.4 GHz, 1 GB RAM):
 
 - Pinout 40-pin sama, jadi mapping di `config.yaml` berlaku tanpa perubahan.
-- OpenCV HOG berjalan sekitar 2-5 FPS pada 480x360; gunakan resolusi proses
-  kecil agar deteksi tetap responsif.
+- YOLOv8n (ONNX) lebih akurat daripada HOG tetapi lebih berat di CPU. Inferensi tidak memblokir stream MJPEG; ukur FPS deteksi aktual pada Pi 3B+.
 - Pi 3B+ membutuhkan 5 V / 2.5 A; beri buck converter berkapasitas >= 3 A
   bila servo ikut diberi daya dari jalur yang sama.
 - Jangan memberi daya Pi dari pin 5V GPIO jika buck converter drop saat

@@ -1,8 +1,12 @@
-"""Camera capture and human detection using OpenCV HOG + SVM people detector.
+"""Capture kamera, deteksi orang (YOLOv8n) dan streaming MJPEG.
 
-The detector runs on a single background thread so the HTTP layer can serve
-MJPEG frames and the control loop can read the latest detections without
-blocking on camera I/O.
+Capture dan inferensi dipisah ke dua thread:
+
+* Thread capture membaca kamera, mengecilkan frame ke resolusi proses, dan
+  langsung meng-encode JPEG memakai kotak deteksi terakhir. Stream tetap
+  lancar walau inferensi lambat (YOLOv8n di CPU Pi 3B+ ~1 detik/frame).
+* Thread deteksi mengambil frame terbaru dan menjalankan model secepat yang
+  mampu; hasilnya dipakai untuk overlay berikutnya dan oleh control loop.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ import numpy as np
 
 from .config import AppConfig
 from .control import Detection
+from .detector import YoloV8Detector, load_model_net
 
 
 class CameraService:
@@ -25,27 +30,23 @@ class CameraService:
         self._lock = threading.Lock()
         self._latest_frame: Optional[np.ndarray] = None
         self._latest_jpeg: Optional[bytes] = None
+        self._pending_frame: Optional[np.ndarray] = None
         self._detections: List[Detection] = []
         self._running = False
         self._thread: Optional[threading.Thread] = None
+        self._detect_thread: Optional[threading.Thread] = None
         self._error: Optional[str] = None
-        self._hog = None
         self._cap = None
+        self._detector: Optional[YoloV8Detector] = None
 
         if not mock:
-            self._init_hog()
+            self._init_detector()
 
-    def _init_hog(self) -> None:
-        hog_cls = getattr(cv2, "HOGDescriptor", None)
-        default_detector = getattr(cv2, "HOGDescriptor_getDefaultPeopleDetector", None)
-        if hog_cls is None or default_detector is None:
-            raise RuntimeError(
-                "OpenCV ini tidak menyediakan HOG people detector "
-                "(diperlukan deteksi orang). Install opencv-python versi 4.x: "
-                "pip install 'opencv-python>=4.9,<5'"
-            )
-        self._hog = hog_cls()
-        self._hog.setSVMDetector(default_detector())
+    def _init_detector(self) -> None:
+        cfg = self.config.detection
+        net = load_model_net(cfg.model_path)
+        input_size = (cfg.input_width, cfg.input_height)
+        self._detector = YoloV8Detector(net, input_size, cfg)
 
     def start(self) -> None:
         if self._running:
@@ -56,13 +57,18 @@ class CameraService:
                 raise RuntimeError(f"Cannot open camera device {self.config.camera.device}")
             self._cap.set(cv2.CAP_PROP_FPS, self.config.camera.fps)
         self._running = True
+        self._detect_thread = threading.Thread(
+            target=self._detect_loop, name="detector", daemon=True
+        )
+        self._detect_thread.start()
         self._thread = threading.Thread(target=self._run, name="camera", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._running = False
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
+        for thread in (self._thread, self._detect_thread):
+            if thread is not None:
+                thread.join(timeout=2.0)
         if self._cap is not None:
             self._cap.release()
             self._cap = None
@@ -94,11 +100,35 @@ class CameraService:
             # coordinate space regardless of the webcam's native resolution.
             if frame.shape[1] != target_w or frame.shape[0] != target_h:
                 frame = cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_AREA)
-        detections = self._detect(frame)
+        with self._lock:
+            detections = list(self._detections)
         jpeg = self._encode(frame, detections)
         with self._lock:
             self._latest_frame = frame
             self._latest_jpeg = jpeg
+            self._pending_frame = frame.copy()
+
+    def _detect_loop(self) -> None:
+        while self._running:
+            self._detect_once()
+            # Inferensi sendiri sudah menjadi pembatas laju. Beri jeda kecil
+            # agar thread capture sempat menukar frame dan CPU tetap adil.
+            time.sleep(0.01)
+
+    def _detect_once(self) -> None:
+        if self._detector is None:
+            return
+        with self._lock:
+            frame = self._pending_frame
+            self._pending_frame = None
+        if frame is None:
+            return
+        try:
+            detections = self._detector.detect(frame)
+        except Exception as exc:  # pragma: no cover - hardware/model path
+            self._error = f"deteksi gagal: {exc}"
+            return
+        with self._lock:
             self._detections = detections
 
     def _synthetic_frame(self) -> np.ndarray:
@@ -110,38 +140,10 @@ class CameraService:
         return frame
 
     def _detect(self, frame: np.ndarray) -> List[Detection]:
-        if self._hog is None:
+        """Deteksi sinkron; dipakai tes dan pemakaian satu frame."""
+        if self._detector is None:
             return []
-        scale = self.config.detection.scale
-        stride = tuple(self.config.detection.win_stride)
-        padding = tuple(self.config.detection.padding)
-        rects, weights = self._hog.detectMultiScale(
-            frame,
-            winStride=stride,
-            padding=padding,
-            scale=scale,
-            hitThreshold=self.config.detection.hit_threshold,
-        )
-        detections: List[Detection] = []
-        cfg = self.config.detection
-        paired = list(zip(rects, weights)) if len(rects) else []
-        paired.sort(key=lambda pair: float(pair[1]), reverse=True)
-        for (x, y, w, h), weight in paired[: cfg.max_targets]:
-            weight = float(weight)
-            if weight < cfg.min_weight or h < cfg.min_height_px:
-                continue
-            detections.append(Detection(float(x), float(y), float(w), float(h), weight))
-        return self._nms(detections)
-
-    @staticmethod
-    def _nms(detections: List[Detection], overlap: float = 0.35) -> List[Detection]:
-        if not detections:
-            return []
-        boxes = [(d.x, d.y, d.w, d.h) for d in detections]
-        scores = [d.weight for d in detections]
-        idxs = list(cv2.dnn.NMSBoxes(boxes, scores, 0.0, overlap))
-        keep = {int(i) for i in np.array(idxs).flatten()} if len(idxs) else set(range(len(detections)))
-        return [d for i, d in enumerate(detections) if i in keep]
+        return self._detector.detect(frame)
 
     def _encode(self, frame: np.ndarray, detections: List[Detection]) -> bytes:
         annotated = frame.copy()
@@ -153,6 +155,9 @@ class CameraService:
         if not ok:
             return b""
         return buf.tobytes()
+
+    def is_detector_busy(self) -> bool:
+        return self._pending_frame is None
 
     def snapshot(self) -> tuple[Optional[bytes], List[Detection]]:
         with self._lock:

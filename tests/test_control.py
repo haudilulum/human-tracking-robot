@@ -133,11 +133,11 @@ class TargetControllerTest(unittest.TestCase):
         from human_tracking_robot.camera import CameraService
 
         config = load_config(CONFIG_PATH)
-        # Bypass __init__ (which builds a real HOGDescriptor) and inject fakes.
+        # Bypass __init__ (which builds a real detector) and inject fakes.
         service = CameraService.__new__(CameraService)
         service.config = config
         service.mock = False
-        service._hog = None  # skip real detection
+        service._detector = None  # skip real detection
         import threading
         service._lock = threading.Lock()
         service._latest_frame = None
@@ -178,26 +178,17 @@ class EntryPointTest(unittest.TestCase):
         self.assertEqual(args.camera, 1)
 
 
-class HogAvailabilityTest(unittest.TestCase):
-    def test_missing_hog_raises_actionable_error(self):
-        import human_tracking_robot.camera as camera_module
+class DetectorModelAvailabilityTest(unittest.TestCase):
+    def test_missing_model_raises_actionable_error(self):
+        import human_tracking_robot.detector as detector_module
 
-        config = load_config(CONFIG_PATH)
-        real_cv2 = camera_module.cv2
-
-        class FakeCv2WithoutHog:
-            pass
-
-        camera_module.cv2 = FakeCv2WithoutHog
-        try:
-            with self.assertRaises(RuntimeError) as ctx:
-                camera_module.CameraService(config)
-        finally:
-            camera_module.cv2 = real_cv2
+        missing = "/tmp/definitely-missing-person-detector.onnx"
+        with self.assertRaises(detector_module.DetectorUnavailableError) as ctx:
+            detector_module.load_model_net(missing)
 
         message = str(ctx.exception)
-        self.assertIn("HOG", message)
-        self.assertIn("opencv-python", message)
+        self.assertIn("Model deteksi tidak ditemukan", message)
+        self.assertIn("download_model.py", message)
 
 
 class ConfigTest(unittest.TestCase):

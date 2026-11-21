@@ -7,15 +7,17 @@ camera:
   process_width: 480
   process_height: 360
 detection:
-  scale: 1.05
-  win_stride: [8, 8]
-  padding: [8, 8]
-  hit_threshold: 0.0
-  min_weight: 0.20
-  min_height_px: 70
+  # YOLOv8n COCO: lebih akurat dari HOG, mendeteksi setengah badan/terpotong.
+  model_path: models/yolov8n.onnx
+  input_width: 640
+  input_height: 640
+  confidence: 0.35
+  min_height_px: 50
   max_targets: 10
 control:
-  target_timeout_s: 0.8
+  # Inferensi YOLOv8n di CPU ~1 detik/frame; timeout harus lebih besar dari
+  # periode deteksi supaya motor tidak berhenti tiap kali deteksi telat.
+  target_timeout_s: 2.0
   control_period_s: 0.08
   center_tolerance: 0.10
   distance_target_height_px: 220

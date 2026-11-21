@@ -41,16 +41,29 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
     def video_feed():
         def generate():
             boundary = b"--frame\r\n"
+            # Jangan mengirim frame yang sama tanpa batas. Tanpa throttle,
+            # browser menerima ratusan/ribuan frame per detik walaupun kamera
+            # hanya menghasilkan frame sesuai konfigurasi FPS.
+            interval = 1.0 / max(camera_cfg.fps, 1)
+            next_emit = time.monotonic()
             while True:
+                wait = next_emit - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
                 jpeg, _ = camera.snapshot()
                 if jpeg:
                     yield boundary
                     yield b"Content-Type: image/jpeg\r\n\r\n"
                     yield jpeg
                     yield b"\r\n"
+                    next_emit = max(next_emit + interval, time.monotonic())
                 else:
                     time.sleep(0.05)
-        return Response(generate(), mimetype="multipart/x-mixed-replace; boundary=frame")
+        return Response(
+            generate(),
+            mimetype="multipart/x-mixed-replace; boundary=frame",
+            headers={"Cache-Control": "no-cache"},
+        )
 
     @app.post("/lock")
     def lock():

@@ -29,9 +29,10 @@ python3 scripts/download_model.py
 
 Jika unduhan gagal, pasang model ONNX secara manual di `models/yolov8n.onnx` dan ubah `model_path` di `config.yaml`.
 
-## Wiring BCM (dua driver L298N, 4 motor)
+## Wiring BCM (dua modul MX1508, 4 motor)
 
-Dengan dua driver, tiap motor punya kanal sendiri — tidak ada motor paralel.
+Dengan dua modul, tiap motor punya kanal sendiri — tidak ada motor paralel.
+MX1508 tidak punya pin ENA/ENB: PWM masuk langsung ke pin IN.
 
 | Motor | PWM (IN ganjil) | Arah (IN berpasangan) |
 |---|---|---|
@@ -43,9 +44,9 @@ Dengan dua driver, tiap motor punya kanal sendiri — tidak ada motor paralel.
 
 Untuk arah motor yang terbalik, ubah `left_invert` atau `right_invert` di `config.yaml`.
 
-**Penting:** Tiap pasangan IN (IN1/IN2 dan IN3/IN4) adalah input satu kanal. Jangan menghubungkan PWM ke pin ENA/ENB karena modul L298N mini tidak memilikinya. Dengan dua driver, arus tiap kanal hanya satu motor sehingga lebih aman daripada memparalelkan dua motor. Tetap ukur arus stall dan pantau suhu driver saat pengujian awal.
+**Penting:** Tiap pasangan IN (IN1/IN2 dan IN3/IN4) adalah input satu kanal; arah ditentukan mana yang HIGH, kecepatan oleh duty PWM di pin IN tersebut. Satu motor per kanal, jangan memparalelkan dua motor: batas kontinu MX1508 sekitar 1,2–1,5 A per kanal dan modul ini tidak punya pembatas arus. Tegangan motor (VM) maksimum 10 V, jadi 2S 7,4–8,4 V aman langsung, 3S wajib lewat buck. Elco 100 µF/10 V bawaan board terlalu mepet untuk 8,4 V — ganti 25 V, tambah sekring 5 A di jalur positif, dan pantau suhu IC saat pengujian awal.
 
-Gunakan suplai motor terpisah untuk kedua L298N dan buck converter 5 V terpisah untuk Raspberry Pi/servo. Satukan GND Raspberry Pi, kedua L298N, buck converter, servo, dan negatif baterai motor. Jangan memberi daya servo dari GPIO.
+Gunakan suplai motor langsung dari baterai (via sekring) untuk kedua MX1508 dan buck converter 5 V terpisah untuk Raspberry Pi/servo. Pi hanya memberi sinyal 3,3 V dan ground. Satukan GND Raspberry Pi, kedua L298N, buck converter, servo, dan negatif baterai motor. Jangan memberi daya servo dari GPIO.
 
 ## Target platform: Raspberry Pi 3 Model B+
 
@@ -60,24 +61,47 @@ Diuji secara desain pada Pi 3B+ (4x Cortex-A53 1.4 GHz, 1 GB RAM):
 
 ## Instalasi
 
+### Raspberry Pi (32-bit, armv7l)
+
 ```bash
 sudo apt update
-sudo apt install -y python3-venv python3-opencv
+sudo apt install -y python3-venv python3-opencv libopenblas0 libgomp1
 cd human-tracking-robot
 python3 -m venv --system-site-packages .venv
 . .venv/bin/activate
 pip install --index-url https://www.piwheels.org/simple \
     --extra-index-url https://pypi.org/simple \
-    "opencv-python-headless>=4.10"
+    "opencv-python-headless>=5.0"
 pip install -r requirements.txt
+python3 -c "import cv2; print(cv2.__version__, cv2.__file__)"
 ```
 
-OpenCV dari `apt` (4.5.x di Bookworm) **tidak cukup** untuk model ini. File
-`yolov8n.onnx` dari rilis assets Ultralytics memakai opset 20; OpenCV 4.5
-memuatnya tanpa error tetapi hasil forward-nya salah, sehingga deteksi tampak
-kosong walau kamera dan model normal. Piwheels menyediakan wheel
-`opencv-python-headless` untuk armv7l (4.7 sampai 5.0), jadi pip berhasil tanpa
-build dari source. Versi 5.x juga membuat perilaku di Pi sama dengan laptop.
+Wajib berakhir dengan versi **5.x** dan path di dalam `.venv`. Kalau masih 4.x,
+deteksi akan selalu kosong — lihat catatan di bawah. `python3-opencv` dari apt
+tetap dipasang sebagai cadangan, tetapi paket di dalam venv yang dipakai.
+
+### Laptop / PC (x86_64)
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+pip install "opencv-python-headless>=5.0"
+```
+
+### Kenapa OpenCV harus 5.x
+
+`models/yolov8n.onnx` dari rilis assets Ultralytics memakai **opset 20**.
+OpenCV 4.5 (apt Bookworm) maupun 4.10 (piwheels) memuat model itu **tanpa
+error**, tetapi hasil `forward()`-nya salah: skor orang hanya ~0,01 dan kelas
+acak seperti *tennis racket* muncul ~0,24. Gejalanya menyesatkan karena kamera,
+model, dan konfigurasi semuanya tampak normal — yang terlihat hanya "kamera
+jalan tapi tidak ada kotak deteksi".
+
+Dengan OpenCV 5.x hasil pada foto uji `bus.jpg` adalah 4 orang dengan skor
+0,84–0,89. Piwheels menyediakan wheel `opencv-python-headless` untuk armv7l,
+jadi tidak perlu build dari source; PyPI biasa tidak punya wheel armv7l dan
+akan gagal di tahap `patchOpenEXR`.
 
 ## Menjalankan
 

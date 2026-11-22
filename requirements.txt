@@ -8,9 +8,9 @@ pyyaml>=6.0
 #   . .venv/bin/activate
 #   pip install --index-url https://www.piwheels.org/simple \
 #       --extra-index-url https://pypi.org/simple \
-#       "opencv-python-headless>=4.10"
+#       "opencv-python-headless>=5.0"
 #
 # Kenapa butuh 4.10+: yolov8n.onnx dari rilis assets Ultralytics memakai
 # opset 20. OpenCV 4.5 (versi apt Bookworm) memuat model itu tanpa error
 # tetapi hasil forward-nya salah -> deteksi tampak kosong.
-opencv-python-headless>=4.10
+opencv-python-headless>=5.0

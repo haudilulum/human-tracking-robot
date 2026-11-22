@@ -1,4 +1,9 @@
 flask>=3.0
 pyyaml>=6.0
+# OpenCV TIDAK dipasang lewat pip di Raspberry Pi 32-bit (armv7l): tidak ada
+# wheel siap pakai dan build dari source gagal di patch OpenEXR bawaan OpenCV.
+# Pasang dari repo sistem, lalu buat venv dengan --system-site-packages:
+#   sudo apt install -y python3-opencv
+#   python3 -m venv --system-site-packages .venv
 # YOLOv8n ONNX berjalan melalui cv2.dnn pada OpenCV 4.x maupun 5.x.
-opencv-python>=4.9
+# opencv-python>=4.9

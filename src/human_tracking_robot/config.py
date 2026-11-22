@@ -10,6 +10,10 @@ class CameraConfig:
     fps: int
     process_width: int
     process_height: int
+    # Resolusi yang diminta ke kamera (MJPG). Lebih besar dari process_* supaya
+    # crop re-ID masih tajam walau inferensi memakai frame kecil.
+    capture_width: int = 640
+    capture_height: int = 480
     # Geser kotak dengan optical flow di antara dua inferensi.
     flow_enabled: bool = True
 

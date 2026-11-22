@@ -58,14 +58,37 @@ class CameraService:
         input_size = (cfg.input_width, cfg.input_height)
         self._detector = YoloV8Detector(net, input_size, cfg)
 
+    def _open_capture(self) -> cv2.VideoCapture:
+        """Buka kamera lewat V4L2 dengan MJPG.
+
+        Backend default (GStreamer) gagal negosiasi format pada banyak webcam
+        UVC: "module v4l2src0 reported: Internal data stream error". Karena itu
+        V4L2 dipaksa lebih dulu, lalu MJPG diminta SEBELUM resolusi diatur,
+        sebab kebanyakan kamera hanya menyediakan resolusi tinggi pada MJPG
+        (YUYV biasanya terbatas 640x480 atau lebih kecil).
+        """
+        cfg = self.config.camera
+        cap = cv2.VideoCapture(cfg.device, cv2.CAP_V4L2)
+        if not cap.isOpened():
+            cap.release()
+            cap = cv2.VideoCapture(cfg.device)
+        if not cap.isOpened():
+            return cap
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.capture_width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.capture_height)
+        cap.set(cv2.CAP_PROP_FPS, cfg.fps)
+        # Buffer minimal supaya frame yang dibaca tidak basi saat inferensi lambat.
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        return cap
+
     def start(self) -> None:
         if self._running:
             return
         if not self.mock:
-            self._cap = cv2.VideoCapture(self.config.camera.device)
+            self._cap = self._open_capture()
             if not self._cap.isOpened():
                 raise RuntimeError(f"Cannot open camera device {self.config.camera.device}")
-            self._cap.set(cv2.CAP_PROP_FPS, self.config.camera.fps)
         self._running = True
         self._detect_thread = threading.Thread(
             target=self._detect_loop, name="detector", daemon=True

@@ -6,6 +6,10 @@ camera:
   fps: 15
   process_width: 480
   process_height: 360
+  # Resolusi yang diminta ke kamera lewat MJPG. Webcam UVC jarang mendukung
+  # resolusi tinggi pada YUYV, jadi MJPG dipaksa di _open_capture().
+  capture_width: 640
+  capture_height: 480
   # Geser kotak dengan optical flow di antara dua inferensi (~6 ms/frame).
   flow_enabled: true
 detection:

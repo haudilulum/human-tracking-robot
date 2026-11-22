@@ -46,7 +46,7 @@ Untuk arah motor yang terbalik, ubah `left_invert` atau `right_invert` di `confi
 
 **Penting:** Tiap pasangan IN (IN1/IN2 dan IN3/IN4) adalah input satu kanal; arah ditentukan mana yang HIGH, kecepatan oleh duty PWM di pin IN tersebut. Satu motor per kanal, jangan memparalelkan dua motor: batas kontinu MX1508 sekitar 1,2–1,5 A per kanal dan modul ini tidak punya pembatas arus. Tegangan motor (VM) maksimum 10 V, jadi 2S 7,4–8,4 V aman langsung, 3S wajib lewat buck. Elco 100 µF/10 V bawaan board terlalu mepet untuk 8,4 V — ganti 25 V, tambah sekring 5 A di jalur positif, dan pantau suhu IC saat pengujian awal.
 
-Gunakan suplai motor langsung dari baterai (via sekring) untuk kedua MX1508 dan buck converter 5 V terpisah untuk Raspberry Pi/servo. Pi hanya memberi sinyal 3,3 V dan ground. Satukan GND Raspberry Pi, kedua L298N, buck converter, servo, dan negatif baterai motor. Jangan memberi daya servo dari GPIO.
+Gunakan suplai motor langsung dari baterai (via sekring) untuk kedua MX1508 dan buck converter 5 V terpisah untuk Raspberry Pi/servo. Pi hanya memberi sinyal 3,3 V dan ground. Satukan GND Raspberry Pi, kedua MX1508, buck converter, servo, dan negatif baterai motor. Jangan memberi daya servo dari GPIO.
 
 ## Target platform: Raspberry Pi 3 Model B+
 

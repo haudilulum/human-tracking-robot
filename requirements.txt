@@ -1,9 +1,16 @@
 flask>=3.0
 pyyaml>=6.0
-# OpenCV TIDAK dipasang lewat pip di Raspberry Pi 32-bit (armv7l): tidak ada
-# wheel siap pakai dan build dari source gagal di patch OpenEXR bawaan OpenCV.
-# Pasang dari repo sistem, lalu buat venv dengan --system-site-packages:
-#   sudo apt install -y python3-opencv
+# OpenCV TIDAK dipasang lewat `pip install -r` biasa di Raspberry Pi 32-bit
+# (armv7l) tanpa index piwheels: PyPI tidak menyediakan wheel armv7l.
+# Piwheels menyediakannya (4.7 sampai 5.0), jadi pasang eksplisit:
+#
 #   python3 -m venv --system-site-packages .venv
-# YOLOv8n ONNX berjalan melalui cv2.dnn pada OpenCV 4.x maupun 5.x.
-# opencv-python>=4.9
+#   . .venv/bin/activate
+#   pip install --index-url https://www.piwheels.org/simple \
+#       --extra-index-url https://pypi.org/simple \
+#       "opencv-python-headless>=4.10"
+#
+# Kenapa butuh 4.10+: yolov8n.onnx dari rilis assets Ultralytics memakai
+# opset 20. OpenCV 4.5 (versi apt Bookworm) memuat model itu tanpa error
+# tetapi hasil forward-nya salah -> deteksi tampak kosong.
+opencv-python-headless>=4.10

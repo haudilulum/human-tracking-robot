@@ -66,10 +66,18 @@ sudo apt install -y python3-venv python3-opencv
 cd human-tracking-robot
 python3 -m venv --system-site-packages .venv
 . .venv/bin/activate
+pip install --index-url https://www.piwheels.org/simple \
+    --extra-index-url https://pypi.org/simple \
+    "opencv-python-headless>=4.10"
 pip install -r requirements.txt
 ```
 
-Jika OpenCV sistem belum tersedia, gunakan `pip install opencv-python` sebagai pengganti `python3-opencv`.
+OpenCV dari `apt` (4.5.x di Bookworm) **tidak cukup** untuk model ini. File
+`yolov8n.onnx` dari rilis assets Ultralytics memakai opset 20; OpenCV 4.5
+memuatnya tanpa error tetapi hasil forward-nya salah, sehingga deteksi tampak
+kosong walau kamera dan model normal. Piwheels menyediakan wheel
+`opencv-python-headless` untuk armv7l (4.7 sampai 5.0), jadi pip berhasil tanpa
+build dari source. Versi 5.x juga membuat perilaku di Pi sama dengan laptop.
 
 ## Menjalankan
 

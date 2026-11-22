@@ -1,6 +1,6 @@
 # Human Tracking Robot
 
-Robot pelacak manusia berbasis Raspberry Pi, webcam, dua sisi motor DC, L298N mini tanpa pin ENA/ENB, dan servo SG90 untuk pan kamera.
+Robot pelacak manusia berbasis Raspberry Pi, webcam, empat motor DC lewat dua modul MX1508, dan servo SG90 untuk pan kamera.
 
 ## Fitur
 

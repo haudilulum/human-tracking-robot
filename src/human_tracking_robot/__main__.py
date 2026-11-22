@@ -23,7 +23,7 @@ from .web import create_app, run_control_loop
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="Human tracking robot (Raspberry Pi + webcam + L298N mini + SG90)")
+    parser = argparse.ArgumentParser(description="Human tracking robot (Raspberry Pi + webcam + MX1508 + SG90)")
     parser.add_argument("--config", default=default_config_path(), help="Path to YAML config")
     parser.add_argument("--mock", action="store_true", help="Run without GPIO or camera hardware")
     parser.add_argument(

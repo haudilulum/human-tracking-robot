@@ -47,7 +47,8 @@ servo:
   center_angle: 90
   degrees_per_frame: 35
 hardware:
-  # Dua driver L298N (4 kanal, tiap motor punya kanal sendiri).
+  # Dua modul MX1508 (4 kanal, tiap motor punya kanal sendiri).
+  # MX1508 tidak punya ENA/ENB: PWM masuk langsung ke pin IN.
   # Driver kiri : IN1/IN2 = kiri-depan, IN3/IN4 = kiri-belakang
   # Driver kanan: IN1/IN2 = kanan-depan, IN3/IN4 = kanan-belakang
   left_front_pwm_pin: 17    # driver kiri, IN1 (PWM)

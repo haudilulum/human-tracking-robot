@@ -1,8 +1,9 @@
-"""Hardware abstractions for L298N mini (no ENA/ENB) and SG90 pan servo.
+"""Hardware abstractions for MX1508 (no ENA/ENB) and SG90 pan servo.
 
-This L298N mini variant has no ENA/ENB pins, so PWM is applied directly to
-the directional pin IN1 (left) / IN3 (right). The paired pin IN2 / IN4 is a
-plain digital output that selects direction:
+Each MX1508 module drives two channels, so two modules cover four motors.
+The module has no ENA/ENB pins and no current limiting, so PWM is applied
+directly to the directional pin IN1 (left) / IN3 (right). The paired pin
+IN2 / IN4 is a plain digital output that selects direction:
 
     forward  : IN1 = PWM(duty), IN2 = LOW
     backward : IN1 = LOW,       IN2 = PWM(duty)
@@ -42,7 +43,7 @@ def apply_command(cmd: Command, control: ControlConfig, servo_cfg: ServoConfig,
                   current_angle: int) -> tuple[int, int, int, int, int, int, int, int, int]:
     """Return ``(lf_duty, lf_b, lr_duty, lr_b, rf_duty, rf_b, rr_duty, rr_b, angle)``.
 
-    Dengan dua driver L298N, tiap motor punya kanal sendiri:
+    Dengan dua modul MX1508, tiap motor punya kanal sendiri:
     ``lf`` = kiri-depan, ``lr`` = kiri-belakang, ``rf`` = kanan-depan,
     ``rr`` = kanan-belakang. ``*_duty`` adalah PWM 0..255 ke pin IN ganjil,
     ``*_b`` adalah 0/1 untuk pin IN berpasangan (0 = maju, 1 = mundur).

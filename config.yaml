@@ -14,6 +14,17 @@ camera:
   flow_enabled: true
 detection:
   # YOLOv8n COCO: lebih akurat dari HOG, mendeteksi setengah badan/terpotong.
+  # Model bawaan (download_model.py) berukuran 640 dan hanya menerima input 640:
+  # jumlah anchor (8400) ditanam di graph, jadi input_width/height TIDAK boleh
+  # diubah tanpa export ulang model pada ukuran tersebut.
+  #
+  # Di Raspberry Pi 3B+ terukur: 640 = 4,1 s/frame, 416 = 1,75 s, 320 = 1,03 s.
+  # Untuk 416: export di laptop (yolo export model=yolov8n.pt format=onnx
+  # imgsz=416), salin ke models/yolov8n-416.onnx, lalu ubah tiga nilai:
+  #   model_path: models/yolov8n-416.onnx
+  #   input_width: 416
+  #   input_height: 416
+  # dan target_timeout_s di bawah menjadi 2.5.
   model_path: models/yolov8n.onnx
   input_width: 640
   input_height: 640
@@ -21,8 +32,11 @@ detection:
   min_height_px: 50
   max_targets: 10
 control:
-  # Inferensi YOLOv8n di CPU ~1 detik/frame; timeout harus lebih besar dari
-  # periode deteksi supaya motor tidak berhenti tiap kali deteksi telat.
+  # Harus lebih besar dari periode deteksi, supaya motor tidak berhenti tiap
+  # kali deteksi telat. Acuan: 1,5x waktu inferensi.
+  #   640 di Pi 3B+ (4,1 s) -> 6.0
+  #   416 di Pi 3B+ (1,7 s) -> 2.5
+  #   320 di Pi 3B+ (1,0 s) -> 1.5
   target_timeout_s: 2.0
   control_period_s: 0.08
   center_tolerance: 0.10

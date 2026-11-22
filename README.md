@@ -172,6 +172,31 @@ Kontrol motor bersifat konservatif dan bukan pengganti emergency stop fisik. Let
 
 `config.yaml` berisi pin, batas PWM, parameter deteksi, servo, dan kontrol. PWM yang diperintahkan oleh kontroler dipakai apa adanya oleh driver; deadband motor ditentukan oleh hardware motor/driver, bukan dipaksakan oleh software. Jangan langsung menjalankan robot sebelum mengukur arus stall dan memantau suhu driver.
 
+### Setelan khusus mesin (`config.local.yaml`)
+
+Nilai yang hanya berlaku di satu board — ukuran input ONNX, `model_path`, `target_timeout_s`, hasil kalibrasi PWM — jangan ditaruh di `config.yaml`, karena file itu ditimpa setiap `git pull` atau `rsync`. Letakkan di `config.local.yaml` di direktori yang sama:
+
+```yaml
+detection:
+  model_path: models/yolov8n-416.onnx
+  input_width: 416
+  input_height: 416
+control:
+  target_timeout_s: 2.5
+```
+
+`load_config()` membaca `config.yaml` lalu menimpanya dengan `config.local.yaml` bila ada. Hanya kunci yang ditulis di overlay yang berubah; sisanya tetap mengikuti versi yang di-track, sehingga opsi baru dari repo otomatis ikut terpakai. File ini masuk `.gitignore`, jadi tidak pernah ikut ter-commit atau tertimpa sinkronisasi, dan perintah jalan tetap sama:
+
+```bash
+python3 -m src.human_tracking_robot --config config.yaml
+```
+
+Untuk melihat nilai efektif setelah overlay:
+
+```bash
+PYTHONPATH=src python3 -c "from human_tracking_robot.config import load_config; c=load_config('config.yaml'); print(c.detection.model_path, c.detection.input_width, c.control.target_timeout_s)"
+```
+
 ## Pengujian
 
 ```bash

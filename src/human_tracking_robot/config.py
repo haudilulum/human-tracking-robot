@@ -84,14 +84,42 @@ class AppConfig:
     hardware: HardwareConfig
 
 
-def load_config(path) -> AppConfig:
-    from pathlib import Path
+def _deep_merge(base: dict, override: dict) -> dict:
+    """Merge override into base without mutating either argument."""
+    merged = dict(base)
+    for key, value in override.items():
+        current = merged.get(key)
+        if isinstance(value, dict) and isinstance(current, dict):
+            merged[key] = _deep_merge(current, value)
+        else:
+            merged[key] = value
+    return merged
 
-    path = Path(path).resolve()
+
+def _read_yaml(path) -> dict:
     with path.open("r", encoding="utf-8") as f:
         raw = yaml.safe_load(f)
     if not isinstance(raw, dict):
-        raise ValueError("Config root must be a mapping")
+        raise ValueError(f"Config root must be a mapping: {path}")
+    return raw
+
+
+def load_config(path, overlay: bool = True) -> AppConfig:
+    """Load a config file, then apply config.local.yaml next to it if present.
+
+    The overlay is machine-local and untracked, so a repo update (git pull or
+    rsync) never overwrites board-specific values such as the ONNX model size
+    or target_timeout_s. Only the keys listed in the overlay change; everything
+    else keeps following the tracked config.
+    """
+    from pathlib import Path
+
+    path = Path(path).resolve()
+    raw = _read_yaml(path)
+    if overlay:
+        local = path.with_name("config.local.yaml")
+        if local.exists():
+            raw = _deep_merge(raw, _read_yaml(local))
 
     detection_raw = dict(raw["detection"])
     model_path = Path(detection_raw["model_path"])

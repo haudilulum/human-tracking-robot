@@ -90,7 +90,7 @@ class CaptureIndependentOfInferenceTest(unittest.TestCase):
         self.assertEqual(len(captured["dets"]), 1)
         self.assertAlmostEqual(captured["dets"][0].weight, 0.5)
 
-    def test_detect_once_updates_detections_from_latest_frame(self):
+    def test_detect_once_stores_raw_boxes_without_publishing(self):
         detector = SlowDetector(delay=0.0)
         service = make_service(detector)
         service._pending_frame = np.zeros((360, 480, 3), dtype=np.uint8)
@@ -98,8 +98,22 @@ class CaptureIndependentOfInferenceTest(unittest.TestCase):
         service._detect_once()
 
         self.assertEqual(detector.calls, 1)
-        self.assertEqual(len(service._detections), 1)
-        self.assertAlmostEqual(service._detections[0].weight, 0.9)
+        self.assertEqual(len(service._detected), 1)
+        self.assertEqual(service._detected_seq, 1)
+        # Kotak mentah belum punya tanda tangan warna dan belum digeser flow,
+        # jadi kontrol hanya boleh melihat versi dari _tick().
+        self.assertEqual(service._detections, [])
+
+    def test_detect_once_does_not_regress_published_boxes(self):
+        detector = SlowDetector(delay=0.0)
+        service = make_service(detector)
+        published = Detection(5, 6, 7, 8, 0.4, (0.1,) * 32)
+        service._detections = [published]
+        service._pending_frame = np.zeros((360, 480, 3), dtype=np.uint8)
+
+        service._detect_once()
+
+        self.assertEqual(service.snapshot()[1], [published])
 
     def test_detect_once_without_detector_is_noop(self):
         service = make_service(None)
@@ -116,6 +130,23 @@ class CaptureIndependentOfInferenceTest(unittest.TestCase):
         service._detect_once()
 
         self.assertIn("boom", service._error)
+
+
+class MockCameraTest(unittest.TestCase):
+    def test_mock_frame_exposes_lockable_person(self):
+        config = load_config(CONFIG_PATH)
+        service = CameraService(config, mock=True)
+        with patch.object(service, "_encode", return_value=b"jpeg"):
+            service._tick()
+
+        detections = service.snapshot()[1]
+        self.assertEqual(len(detections), 1)
+        det = detections[0]
+        self.assertGreater(det.h, 0)
+        self.assertIsNotNone(det.hist, "mock harus punya tanda tangan warna")
+        # Titik tengah kotak harus berada di dalam frame agar bisa diklik.
+        self.assertLess(det.x + det.w / 2, config.camera.process_width)
+        self.assertLess(det.y + det.h / 2, config.camera.process_height)
 
 
 class FlowBetweenDetectionsTest(unittest.TestCase):
@@ -162,6 +193,60 @@ class FlowBetweenDetectionsTest(unittest.TestCase):
 
         _, detections = service.snapshot()
         self.assertAlmostEqual(detections[0].x, 100 + 27, delta=3.0)
+
+
+class FrameWatchdogTest(unittest.TestCase):
+    """Kamera berhenti harus mematikan motor, bukan menahan perintah terakhir."""
+
+    class OneShotDriver:
+        def __init__(self, event):
+            self.event = event
+            self.commands = []
+
+        def apply(self, cmd):
+            self.commands.append(cmd)
+            self.event.set()
+
+        def stop(self):
+            pass
+
+    def _run_one_iteration(self, frame_age):
+        from unittest.mock import MagicMock
+        from human_tracking_robot.control import TargetController
+        from human_tracking_robot.web import run_control_loop
+
+        config = load_config(CONFIG_PATH)
+        controller = TargetController(config.control, config.servo)
+        controller.lock(560, 100, 80, 200)   # target di kanan frame
+        controller.last_seen_at = 0.0        # sudah lama tidak terlihat
+
+        camera = MagicMock()
+        camera.snapshot.return_value = (None, [Detection(560, 100, 80, 200, 1.0)])
+        camera.frame_age.return_value = frame_age
+
+        stop = threading.Event()
+        driver = self.OneShotDriver(stop)
+        run_control_loop(camera, controller, driver, config, stop)
+        return driver.commands[0]
+
+    def test_stale_frame_is_treated_as_no_detection(self):
+        cmd = self._run_one_iteration(frame_age=99.0)
+        self.assertEqual(cmd.left, 0)
+        self.assertEqual(cmd.right, 0)
+
+    def test_fresh_frame_still_drives_motors(self):
+        cmd = self._run_one_iteration(frame_age=0.0)
+        self.assertNotEqual((cmd.left, cmd.right), (0, 0))
+
+    def test_frame_age_is_none_before_first_frame(self):
+        config = load_config(CONFIG_PATH)
+        service = CameraService(config, mock=True)
+        self.assertIsNone(service.frame_age())
+        with patch.object(service, "_encode", return_value=b"jpeg"):
+            service._tick()
+        age = service.frame_age()
+        self.assertIsNotNone(age)
+        self.assertLess(age, 1.0)
 
 
 if __name__ == "__main__":

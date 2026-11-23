@@ -64,7 +64,7 @@ def main(argv=None) -> int:
     mock_driver = args.mock or args.mock_motors
     mock_camera = args.mock
     camera = CameraService(config, mock=mock_camera)
-    controller = TargetController(config.control)
+    controller = TargetController(config.control, config.servo)
     driver = build_driver(config.control, config.hardware, config.servo, mock=mock_driver)
 
     stop_event = threading.Event()

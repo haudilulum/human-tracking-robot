@@ -59,7 +59,10 @@ servo:
   min_angle: 25
   max_angle: 155
   center_angle: 90
+  # Laju maksimum servo per pemanggilan kontrol (derajat).
   degrees_per_frame: 35
+  # true kalau arah putar servo terbalik terhadap arah gambar.
+  invert: false
 hardware:
   # Dua modul MX1508 (4 kanal, tiap motor punya kanal sendiri).
   # MX1508 tidak punya ENA/ENB: PWM masuk langsung ke pin IN.

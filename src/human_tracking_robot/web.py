@@ -145,6 +145,13 @@ def run_control_loop(camera: CameraService, controller: TargetController, driver
     while not stop_event.is_set():
         start = time.monotonic()
         _, detections = camera.snapshot()
+        # Kamera mati/hang bukan berarti target masih terlihat: tanpa frame
+        # baru, kotak terakhir akan terus cocok dan motor jalan terus. Perlakukan
+        # frame basi sebagai "tidak ada deteksi" supaya timeout benar-benar
+        # menghentikan motor.
+        age = camera.frame_age(start)
+        if age is not None and age > control.target_timeout_s:
+            detections = []
         cmd, _ = controller.command(detections, frame_w, now=start)
         try:
             driver.apply(cmd)
@@ -160,6 +167,6 @@ def run_control_loop(camera: CameraService, controller: TargetController, driver
 
 def build_components(config, mock: bool):
     camera = CameraService(config, mock=mock)
-    controller = TargetController(config.control)
+    controller = TargetController(config.control, config.servo)
     driver = build_driver(config.control, config.hardware, config.servo, mock)
     return camera, controller, driver

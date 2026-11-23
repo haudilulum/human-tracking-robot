@@ -54,8 +54,11 @@ class ServoConfig:
     min_angle: int
     max_angle: int
     center_angle: int
+    # Laju maksimum servo per pemanggilan kontrol (derajat).
     degrees_per_frame: float
     frequency_hz: int = 50
+    # Balik arah pan kalau putaran servo berlawanan dengan arah gambar.
+    invert: bool = False
 
 
 @dataclass

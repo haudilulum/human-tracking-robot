@@ -38,6 +38,7 @@ class CameraService:
         self._thread: Optional[threading.Thread] = None
         self._detect_thread: Optional[threading.Thread] = None
         self._error: Optional[str] = None
+        self._last_frame_at: float = 0.0
         self._cap = None
         self._detector: Optional[YoloV8Detector] = None
         # Hasil detektor terbaru (kotak "resmi") dan pelacak flow yang
@@ -137,8 +138,9 @@ class CameraService:
         target_h = self.config.camera.process_height
         if self.mock:
             frame = self._synthetic_frame()
-            with self._lock:
-                detections = list(self._detections)
+            # Mode mock harus bisa diuji penuh lewat web: sediakan satu
+            # "orang" sintetis supaya klik pada frame benar-benar bisa lock.
+            detections = [self._mock_person(frame)]
         else:
             ok, frame = self._cap.read()
             if not ok or frame is None:
@@ -164,6 +166,7 @@ class CameraService:
                 for d in detections
             ]
         jpeg = self._encode(frame, detections)
+        self._last_frame_at = time.monotonic()
         with self._lock:
             self._latest_frame = frame
             self._latest_jpeg = jpeg
@@ -196,7 +199,10 @@ class CameraService:
             self._ensure_flow()
             self._detected = detections
             self._detected_seq += 1
-            self._detections = detections
+            # Jangan publish ke self._detections di sini: kotak detektor belum
+            # digeser optical flow dan belum punya tanda tangan warna. _tick()
+            # yang menerbitkan versi siap pakai, jadi kontrol tidak pernah
+            # membaca kotak mentah tanpa gating penampilan.
 
     def _synthetic_frame(self) -> np.ndarray:
         w = self.config.camera.process_width
@@ -205,6 +211,13 @@ class CameraService:
         frame[:] = (40, 40, 40)
         cv2.rectangle(frame, (w // 2 - 40, h // 3), (w // 2 + 40, h - 10), (80, 180, 80), -1)
         return frame
+
+    def _mock_person(self, frame: np.ndarray) -> Detection:
+        """Kotak "orang" sintetis untuk mode mock (sama dengan gambar frame)."""
+        h, w = frame.shape[:2]
+        x, y = w // 2 - 40, h // 3
+        box = (x, y, 80, h - 10 - y)
+        return Detection(*box, 0.99, color_signature(frame, box))
 
     def _detect(self, frame: np.ndarray) -> List[Detection]:
         """Deteksi sinkron; dipakai tes dan pemakaian satu frame."""
@@ -222,6 +235,18 @@ class CameraService:
         if not ok:
             return b""
         return buf.tobytes()
+
+    def frame_age(self, now: Optional[float] = None) -> Optional[float]:
+        """Usia frame terakhir dalam detik; ``None`` bila belum ada frame.
+
+        Kontrol memakai ini sebagai watchdog: kalau kamera berhenti membaca,
+        kotak terakhir tetap "cocok" dengan target terkunci selamanya sehingga
+        ``fresh()`` tidak pernah kedaluwarsa tanpa pemeriksaan tambahan.
+        """
+        last = getattr(self, "_last_frame_at", 0.0)
+        if not last:
+            return None
+        return (time.monotonic() if now is None else now) - last
 
     def is_detector_busy(self) -> bool:
         return self._pending_frame is None

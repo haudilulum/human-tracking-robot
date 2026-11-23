@@ -13,7 +13,8 @@ CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.yaml"
 
 
 def build_controller():
-    return TargetController(load_config(CONFIG_PATH).control)
+    config = load_config(CONFIG_PATH)
+    return TargetController(config.control, config.servo)
 
 
 class ApplyCommandTest(unittest.TestCase):
@@ -151,6 +152,60 @@ class TargetControllerTest(unittest.TestCase):
             service._tick()
         frame = service._latest_frame
         self.assertEqual(frame.shape, (config.camera.process_height, config.camera.process_width, 3))
+
+
+class ServoPanTest(unittest.TestCase):
+    def test_servo_turns_toward_target_side(self):
+        controller = build_controller()
+        controller.lock(560, 100, 80, 200)  # target di kanan frame
+        cmd, _ = controller.command(
+            [Detection(560, 100, 80, 200, 1.0)],
+            frame_width=640,
+            now=controller.last_seen_at + 0.1,
+        )
+        self.assertIsNotNone(cmd.servo_angle)
+        self.assertGreater(cmd.servo_angle, controller.servo.center_angle)
+
+        left = build_controller()
+        left.lock(30, 100, 80, 200)
+        cmd_left, _ = left.command(
+            [Detection(30, 100, 80, 200, 1.0)],
+            frame_width=640,
+            now=left.last_seen_at + 0.1,
+        )
+        self.assertLess(cmd_left.servo_angle, left.servo.center_angle)
+
+    def test_servo_moves_one_step_per_command(self):
+        controller = build_controller()
+        controller.lock(600, 100, 40, 200)  # jauh di kanan -> sudut maksimum
+        step = controller.servo.degrees_per_frame
+        cmd, _ = controller.command(
+            [Detection(600, 100, 40, 200, 1.0)],
+            frame_width=640,
+            now=controller.last_seen_at + 0.1,
+        )
+        self.assertLessEqual(cmd.servo_angle, controller.servo.center_angle + step)
+
+    def test_servo_returns_to_center_after_target_lost(self):
+        controller = build_controller()
+        controller.lock(600, 100, 40, 200)
+        controller.servo_angle = controller.servo.max_angle
+        controller.last_seen_at = 0.0
+        cmd, _ = controller.command([], frame_width=640, now=10.0)
+        self.assertEqual(cmd.left, 0)
+        self.assertGreaterEqual(cmd.servo_angle, controller.servo.max_angle - controller.servo.degrees_per_frame)
+
+    def test_servo_invert_flips_direction(self):
+        config = load_config(CONFIG_PATH)
+        config.servo.invert = True
+        controller = TargetController(config.control, config.servo)
+        controller.lock(560, 100, 80, 200)
+        cmd, _ = controller.command(
+            [Detection(560, 100, 80, 200, 1.0)],
+            frame_width=640,
+            now=controller.last_seen_at + 0.1,
+        )
+        self.assertLess(cmd.servo_angle, controller.servo.center_angle)
 
 
 class MockDriverTest(unittest.TestCase):

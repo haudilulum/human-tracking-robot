@@ -6,8 +6,11 @@ Robot pelacak manusia berbasis Raspberry Pi, webcam, empat motor DC lewat dua mo
 
 - Deteksi manusia dari webcam menggunakan YOLOv8n via OpenCV DNN.
 - Klik kotak manusia pada web untuk mengunci target.
-- Servo pan mengikuti posisi horizontal target.
-- Dua sisi motor mengikuti target melalui kontrol diferensial.
+- Servo pan mengikuti posisi horizontal target, digeser bertahap maksimum
+  `servo.degrees_per_frame` per siklus kontrol, dan kembali ke tengah saat target lepas.
+- Empat motor DC lewat dua modul MX1508 mengikuti target dengan kontrol
+  diferensial: sisi kiri dan kanan berlawanan arah untuk berbelok, searah untuk
+  maju/mundur.
 - PWM diberikan langsung ke `IN1` dan `IN3`; `IN2` dan `IN4` dipakai sebagai pasangan arah.
 - Mode aman: motor berhenti jika target hilang, kamera gagal, atau watchdog kontrol kedaluwarsa.
 - `--mock` untuk menjalankan web tanpa GPIO maupun kamera hardware (kamera sintetis).
@@ -43,10 +46,34 @@ MX1508 tidak punya pin ENA/ENB: PWM masuk langsung ke pin IN.
 | Sinyal servo pan | GPIO12 | — |
 
 Untuk arah motor yang terbalik, ubah `left_invert` atau `right_invert` di `config.yaml`.
+Arah putar servo pan tergantung cara kameranya dipasang: kalau target di kanan
+frame tetapi kamera justru berputar ke kiri, set `servo.invert: true` — jangan
+mengubah kode.
 
 **Penting:** Tiap pasangan IN (IN1/IN2 dan IN3/IN4) adalah input satu kanal; arah ditentukan mana yang HIGH, kecepatan oleh duty PWM di pin IN tersebut. Satu motor per kanal, jangan memparalelkan dua motor: batas kontinu MX1508 sekitar 1,2–1,5 A per kanal dan modul ini tidak punya pembatas arus. Tegangan motor (VM) maksimum 10 V, jadi 2S 7,4–8,4 V aman langsung, 3S wajib lewat buck. Elco 100 µF/10 V bawaan board terlalu mepet untuk 8,4 V — ganti 25 V, tambah sekring 5 A di jalur positif, dan pantau suhu IC saat pengujian awal.
 
 Gunakan suplai motor langsung dari baterai (via sekring) untuk kedua MX1508 dan buck converter 5 V terpisah untuk Raspberry Pi/servo. Pi hanya memberi sinyal 3,3 V dan ground. Satukan GND Raspberry Pi, kedua MX1508, buck converter, servo, dan negatif baterai motor. Jangan memberi daya servo dari GPIO.
+
+### Mengukur beban sebelum menyusun daya
+
+Angka arus motor mainan bervariasi antar-unit, jadi ukur sendiri. Jangan
+menentukan buck atau sekring dari spesifikasi di toko.
+
+| Yang diukur | Cara | Batas acuan |
+|---|---|---|
+| Arus stall satu motor | tahan poros, baca arus puncak < 1 s | 1,2–1,5 A per kanal MX1508 |
+| Arus jalan empat motor | robot di lantai, ammeter seri di jalur baterai, PWM maksimum | dasar pemilihan sekring |
+| Arus servo menahan kamera | gerakkan pan penuh dengan kamera terpasang | tambahan beban rail 5 V |
+
+Aturan praktis:
+
+- Buck 5 V minimal 3 A untuk Pi 3B+ saja; pakai 5 A kalau servo ikut di rail yang sama.
+- Sekring di jalur positif baterai motor, nilainya di atas arus jalan terukur dan di bawah kemampuan kabel (5 A cukup untuk 2S dengan 4 motor kecil).
+- Elco 470–1000 µF/25 V di terminal VM tiap modul kalau kabel baterai lebih dari 20 cm. Elco 100 µF/10 V bawaan board tidak cukup untuk 8,4 V.
+- Kabel motor minimal 20 AWG; kabel sinyal ke IN cukup 24–26 AWG.
+- 2S (7,4–8,4 V) boleh langsung ke VM. 3S (11,1–12,6 V) wajib lewat buck ke ≤ 10 V.
+- PWM motor berjalan di 1 kHz. lgpio hanya sanggup PWM software sampai sekitar 10 kHz, jadi jangan menaikkan frekuensi tanpa menguji ulang.
+- Uji satu kanal dulu dengan roda terangkat: pastikan IN dari Pi 3,3 V benar-benar membuat motor berputar sebelum memasang keempatnya.
 
 ## Target platform: Raspberry Pi 3 Model B+
 
@@ -111,6 +138,9 @@ Tanpa hardware:
 python3 -m src.human_tracking_robot --mock
 ```
 
+Frame mock berisi satu orang sintetis (kotak hijau), jadi seluruh alur klik →
+lock → servo → motor bisa dicoba di laptop tanpa GPIO dan tanpa model ONNX.
+
 Dengan kamera laptop/webcam tetapi tanpa motor dan GPIO:
 
 ```bash
@@ -157,6 +187,13 @@ Keduanya bukan pengenal orang (re-ID). Dua orang dengan pakaian sangat mirip
 masih bisa tertukar; kalau itu masalah, naikkan ambang atau tambahkan model
 re-ID seperti OSNet.
 
+Karena kotak hasil flow diterbitkan pada setiap frame kamera, kontroler terus
+memperbarui `last_seen_at` selama target terlihat — `target_timeout_s` baru
+berfungsi sebagai pengaman ketika frame berhenti datang. Kalau
+`camera.flow_enabled: false`, kotak hanya diperbarui sekali per inferensi,
+sehingga `target_timeout_s` harus lebih besar dari waktu inferensi (lihat
+komentar di `config.yaml`).
+
 ## Perilaku kontrol
 
 - `target_x` di kiri frame: robot berbelok kiri.
@@ -164,13 +201,19 @@ re-ID seperti OSNet.
 - Target terlalu kecil: robot maju mendekat.
 - Target terlalu besar: robot mundur menjauh.
 - Target berada dalam toleransi tengah: robot berhenti atau bergerak lurus sesuai error jarak.
+- Servo pan selalu mengejar target selama target masih `fresh`, termasuk saat motor berhenti karena target sudah di tengah.
 - Tidak ada target yang cocok selama `target_timeout_s`: motor berhenti.
+- Kamera berhenti mengirim frame lebih lama dari `target_timeout_s`: deteksi
+  dianggap kosong dan motor berhenti (watchdog frame, bukan watchdog perintah).
 
 Kontrol motor bersifat konservatif dan bukan pengganti emergency stop fisik. Letakkan sakelar utama baterai motor yang mudah dijangkau.
 
 ## Konfigurasi utama
 
-`config.yaml` berisi pin, batas PWM, parameter deteksi, servo, dan kontrol. PWM yang diperintahkan oleh kontroler dipakai apa adanya oleh driver; deadband motor ditentukan oleh hardware motor/driver, bukan dipaksakan oleh software. Jangan langsung menjalankan robot sebelum mengukur arus stall dan memantau suhu driver.
+`config.yaml` berisi pin, batas PWM, parameter deteksi, servo, dan kontrol.
+Kunci servo yang penting: `center_angle` (titik tengah kamera),
+`degrees_per_frame` (laju pan maksimum per siklus kontrol), `min_angle`/`max_angle`
+(batas mekanis SG90), dan `invert` bila arah putarnya terbalik terhadap gambar. PWM yang diperintahkan oleh kontroler dipakai apa adanya oleh driver; deadband motor ditentukan oleh hardware motor/driver, bukan dipaksakan oleh software. Jangan langsung menjalankan robot sebelum mengukur arus stall dan memantau suhu driver.
 
 ### Setelan khusus mesin (`config.local.yaml`)
 

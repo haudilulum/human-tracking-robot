@@ -126,16 +126,32 @@ tetap dipasang sebagai cadangan, tetapi paket di dalam venv yang dipakai.
 
 ### Mengirim pembaruan ke Pi (`scripts/deploy_pi.sh`)
 
-Pi tidak perlu akses GitHub. Tarik commit di laptop, lalu salin isi repo:
+Pi tidak perlu akses GitHub. Tarik commit di laptop, lalu salin isi repo.
+Default target `pi@10.40.47.20:~/human-tracking-robot`:
 
 ```bash
 # di laptop, dari folder repo
 scripts/deploy_pi.sh
-# kalau hostname Pi bukan raspberrypi.local
+# IP/user lain, atau lokasi repo lain di Pi
 PI=pi@192.168.1.20 scripts/deploy_pi.sh
-# tujuan lain
 PI=pi@pi.local DEST=/home/pi/human-tracking-robot scripts/deploy_pi.sh
+# hanya mengirim, tanpa git pull (dipakai hook)
+scripts/deploy_pi.sh --no-pull
 ```
+
+Pasang sekali agar setiap `git pull` di laptop langsung menyalin ke Pi:
+
+```bash
+scripts/install_deploy_hook.sh      # menulis .git/hooks/post-merge
+PI=pi@192.168.1.20 scripts/install_deploy_hook.sh   # kalau IP Pi berubah
+rm .git/hooks/post-merge            # untuk mematikan lagi
+```
+
+Hook berjalan setelah pull sukses, menulis log ke `/tmp/deploy_pi_hook.log`,
+memakai `BatchMode=yes` (tidak menunggu password), dan tidak pernah
+menggagalkan pull. Karena Raspberry Pi memakai autentikasi kunci,
+`ssh-copy-id pi@10.40.47.20` harus sudah dilakukan sekali — tanpa itu hook
+hanya mencatat kegagalan autentikasi dan pull tetap jalan.
 
 Skrip menjalankan `git pull --ff-only` di laptop, `rsync` ke Pi, lalu mencetak
 setelan efektif dari Pi sebagai bukti file sudah sampai:

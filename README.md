@@ -124,6 +124,34 @@ Wajib berakhir dengan versi **5.x** dan path di dalam `.venv`. Kalau masih 4.x,
 deteksi akan selalu kosong — lihat catatan di bawah. `python3-opencv` dari apt
 tetap dipasang sebagai cadangan, tetapi paket di dalam venv yang dipakai.
 
+### Mengirim pembaruan ke Pi (`scripts/deploy_pi.sh`)
+
+Pi tidak perlu akses GitHub. Tarik commit di laptop, lalu salin isi repo:
+
+```bash
+# di laptop, dari folder repo
+scripts/deploy_pi.sh
+# kalau hostname Pi bukan raspberrypi.local
+PI=pi@192.168.1.20 scripts/deploy_pi.sh
+# tujuan lain
+PI=pi@pi.local DEST=/home/pi/human-tracking-robot scripts/deploy_pi.sh
+```
+
+Skrip menjalankan `git pull --ff-only` di laptop, `rsync` ke Pi, lalu mencetak
+setelan efektif dari Pi sebagai bukti file sudah sampai:
+
+```
+model=/home/pi/human-tracking-robot/models/yolov8n-416.onnx input=416 timeout=2.5
+```
+
+Yang **tidak** dikirim maupun dihapus: `.git`, `.venv`, `models/`,
+`config.local.yaml`, `*.csv`, `*.log`. Jadi model 416 dan kalibrasi lokal di Pi
+aman. Setelah itu restart layanan:
+
+```bash
+ssh pi@raspberrypi.local sudo systemctl restart human-tracking-robot
+```
+
 ### Laptop / PC (x86_64)
 
 ```bash

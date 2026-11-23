@@ -149,9 +149,17 @@ rm .git/hooks/post-merge            # untuk mematikan lagi
 
 Hook berjalan setelah pull sukses, menulis log ke `/tmp/deploy_pi_hook.log`,
 memakai `BatchMode=yes` (tidak menunggu password), dan tidak pernah
-menggagalkan pull. Karena Raspberry Pi memakai autentikasi kunci,
-`ssh-copy-id pi@10.40.47.20` harus sudah dilakukan sekali — tanpa itu hook
-hanya mencatat kegagalan autentikasi dan pull tetap jalan.
+menggagalkan pull. Raspberry Pi memakai autentikasi kunci, jadi sekali saja:
+
+```bash
+# kalau ssh-copy-id menjawab "No identities found", laptop belum punya kunci:
+ssh-keygen -t ed25519 -C "laptop" -N ""
+ssh-copy-id pi@10.40.47.20
+ssh pi@10.40.47.20 true && echo "kunci OK"
+```
+
+Tanpa kunci, hook hanya mencatat kegagalan autentikasi (status 255) di log dan
+pull tetap jalan.
 
 Skrip menjalankan `git pull --ff-only` di laptop, `rsync` ke Pi, lalu mencetak
 setelan efektif dari Pi sebagai bukti file sudah sampai:

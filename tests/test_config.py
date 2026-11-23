@@ -13,18 +13,21 @@ CONFIG_PATH = REPO_ROOT / "config.yaml"
 class ConfigOverlayTest(unittest.TestCase):
     def test_without_overlay_uses_tracked_values(self):
         config = load_config(CONFIG_PATH)
-        self.assertEqual(config.detection.input_width, 640)
-        self.assertTrue(str(config.detection.model_path).endswith("yolov8n.onnx"))
+        # Default yang di-track = setelan terukur di Pi 3B+.
+        self.assertEqual(config.detection.input_width, 416)
+        self.assertEqual(config.detection.input_height, 416)
+        self.assertEqual(config.control.target_timeout_s, 2.5)
+        self.assertTrue(str(config.detection.model_path).endswith("yolov8n-416.onnx"))
 
     def test_overlay_replaces_only_listed_keys(self):
         base = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
         overlay = {
             "detection": {
-                "model_path": "models/yolov8n-416.onnx",
-                "input_width": 416,
-                "input_height": 416,
+                "model_path": "models/yolov8n.onnx",
+                "input_width": 640,
+                "input_height": 640,
             },
-            "control": {"target_timeout_s": 2.5},
+            "control": {"target_timeout_s": 6.0},
         }
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -35,15 +38,15 @@ class ConfigOverlayTest(unittest.TestCase):
             tracked = load_config(tmp_path / "config.yaml")
             overlaid = load_config(tmp_path / "config.yaml")
 
-        self.assertEqual(overlaid.detection.input_width, 416)
-        self.assertEqual(overlaid.detection.input_height, 416)
-        self.assertEqual(overlaid.control.target_timeout_s, 2.5)
+        self.assertEqual(overlaid.detection.input_width, 640)
+        self.assertEqual(overlaid.detection.input_height, 640)
+        self.assertEqual(overlaid.control.target_timeout_s, 6.0)
         # untouched keys still come from the tracked file
         self.assertEqual(overlaid.detection.confidence, tracked.detection.confidence)
         self.assertEqual(overlaid.control.max_pwm, tracked.control.max_pwm)
         self.assertEqual(overlaid.camera.capture_width, tracked.camera.capture_width)
         # model path is resolved relative to the config directory
-        self.assertTrue(str(overlaid.detection.model_path).endswith("yolov8n-416.onnx"))
+        self.assertTrue(str(overlaid.detection.model_path).endswith("yolov8n.onnx"))
 
     def test_overlay_can_be_disabled(self):
         base = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
@@ -58,7 +61,7 @@ class ConfigOverlayTest(unittest.TestCase):
             plain = load_config(tmp_path / "config.yaml", overlay=False)
 
         self.assertEqual(overlaid.detection.input_width, 320)
-        self.assertEqual(plain.detection.input_width, 640)
+        self.assertEqual(plain.detection.input_width, 416)
 
 
 if __name__ == "__main__":

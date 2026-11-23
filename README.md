@@ -24,13 +24,30 @@ Keunggulan YOLOv8n vs HOG:
 - Lebih tangguh terhadap oklusi parsial.
 - Jalan di OpenCV 4 dan 5 (tidak bergantung `HOGDescriptor`).
 
-Model (~13 MB) harus diunduh sekali:
+Model default repo adalah **416** (`models/yolov8n-416.onnx`, ~13 MB), karena
+di Pi 3B+ model 640 butuh ~4,1 s/frame sedangkan 416 ~1,75 s. File resmi
+Ultralytics hanya tersedia dalam 640, jadi 416 dibuat sekali dengan export:
 
 ```bash
-python3 scripts/download_model.py
+# di laptop (butuh pip install ultralytics)
+yolo export model=yolov8n.pt format=onnx imgsz=416
+scp yolov8n.onnx pi@<ip-pi>:~/human-tracking-robot/models/yolov8n-416.onnx
 ```
 
-Jika unduhan gagal, pasang model ONNX secara manual di `models/yolov8n.onnx` dan ubah `model_path` di `config.yaml`.
+Kalau mesin yang dipakai punya ultralytics + torch, skrip ini bisa langsung
+melakukannya:
+
+```bash
+python3 scripts/download_model.py --imgsz 416
+```
+
+Mau pakai model 640 resmi (CPU lebih kuat, atau timeout dinaikkan ke 6.0)?
+Unduh lalu sesuaikan `config.yaml`:
+
+```bash
+python3 scripts/download_model.py          # menulis models/yolov8n.onnx (640)
+# set model_path: models/yolov8n.onnx, input_width/height: 640
+```
 
 ## Wiring BCM (dua modul MX1508, 4 motor)
 
@@ -213,19 +230,24 @@ Kontrol motor bersifat konservatif dan bukan pengganti emergency stop fisik. Let
 `config.yaml` berisi pin, batas PWM, parameter deteksi, servo, dan kontrol.
 Kunci servo yang penting: `center_angle` (titik tengah kamera),
 `degrees_per_frame` (laju pan maksimum per siklus kontrol), `min_angle`/`max_angle`
-(batas mekanis SG90), dan `invert` bila arah putarnya terbalik terhadap gambar. PWM yang diperintahkan oleh kontroler dipakai apa adanya oleh driver; deadband motor ditentukan oleh hardware motor/driver, bukan dipaksakan oleh software. Jangan langsung menjalankan robot sebelum mengukur arus stall dan memantau suhu driver.
+(batas mekanis SG90), dan `invert` bila arah putarnya terbalik terhadap gambar.
+
+PWM yang diperintahkan oleh kontroler dipakai apa adanya oleh driver; deadband
+motor ditentukan oleh hardware motor/driver, bukan dipaksakan oleh software.
+Jangan langsung menjalankan robot sebelum mengukur arus stall dan memantau suhu
+driver.
 
 ### Setelan khusus mesin (`config.local.yaml`)
 
-Nilai yang hanya berlaku di satu board — ukuran input ONNX, `model_path`, `target_timeout_s`, hasil kalibrasi PWM — jangan ditaruh di `config.yaml`, karena file itu ditimpa setiap `git pull` atau `rsync`. Letakkan di `config.local.yaml` di direktori yang sama:
+`config.yaml` yang di-track sekarang sudah berisi setelan Pi 3B+ (model 416,
+`target_timeout_s` 2,5 s), jadi board itu tidak perlu overlay lagi. Pakai
+`config.local.yaml` hanya untuk nilai yang khusus satu unit dan tidak boleh ikut
+ter-commit atau tertimpa, misalnya hasil kalibrasi PWM:
 
 ```yaml
-detection:
-  model_path: models/yolov8n-416.onnx
-  input_width: 416
-  input_height: 416
 control:
-  target_timeout_s: 2.5
+  turn_pwm: 95
+  proportional_distance: 0.6
 ```
 
 `load_config()` membaca `config.yaml` lalu menimpanya dengan `config.local.yaml` bila ada. Hanya kunci yang ditulis di overlay yang berubah; sisanya tetap mengikuti versi yang di-track, sehingga opsi baru dari repo otomatis ikut terpakai. File ini masuk `.gitignore`, jadi tidak pernah ikut ter-commit atau tertimpa sinkronisasi, dan perintah jalan tetap sama:

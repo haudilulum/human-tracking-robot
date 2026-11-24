@@ -4,10 +4,11 @@ Jalankan langsung di Raspberry Pi, bukan layanan tracking:
     sudo .venv/bin/python -m src.human_tracking_robot.motor_test --motor forward
     sudo .venv/bin/python -m src.human_tracking_robot.motor_test --motor all
 
-PWM dan arah dikirim ke pin IN tiap kanal MX1508 lewat lgpio. Servo tidak
-disentuh kecuali --servo diminta, jadi SG90 tidak ikut bergerak. Setiap gerak
-berdurasi singkat lalu ada jeda netral; Ctrl+C langsung mengirim perintah
-berhenti. Angkat roda dari lantai / taruh robot di atas penyangga.
+PWM dan arah dikirim ke pin IN tiap kanal MX1508 lewat lgpio; servo tidak
+disentuh karena driver dibuat dengan use_servo=False, jadi SG90 tidak ikut
+bergerak. Urutan bisa diulang terus dengan --loop agar keempat roda terlihat
+maju/mundur bergantian; Ctrl+C langsung mengirim perintah berhenti. Angkat roda
+dari lantai / taruh robot di atas penyangga.
 """
 from __future__ import annotations
 
@@ -45,6 +46,7 @@ def build_steps(kind: str, duty: int, seconds: float, pause: float,
     patterns = {
         "forward": [("maju", duty, duty)],
         "backward": [("mundur", -duty, -duty)],
+        "maju-mundur": [("maju", duty, duty), ("mundur", -duty, -duty)],
         "left": [("roda kiri", duty, 0)],
         "right": [("roda kanan", 0, duty)],
         "spin-left": [("putar kiri", -duty, duty)],
@@ -70,36 +72,57 @@ def build_steps(kind: str, duty: int, seconds: float, pause: float,
 
 def run(steps: Iterable[Step], driver: Driver,
         sleep: Callable[[float], None] = time.sleep,
-        notify: Callable[[str], None] = print) -> None:
-    """Jalankan langkah dan pastikan motor dihentikan saat selesai/interupsi."""
+        notify: Callable[[str], None] = print,
+        repeat: int = 1) -> int:
+    """Jalankan langkah; repeat=0 berarti ulang terus sampai Ctrl+C.
+
+    Motor selalu dihentikan saat urutan selesai, gagal, atau diinterupsi.
+    Mengembalikan jumlah siklus yang dijalankan.
+    """
+    cycle = 0
     try:
-        for step in steps:
-            notify(f"{step.label}: kiri={step.left:+d} kanan={step.right:+d}")
-            driver.apply(Command(step.left, step.right))
-            sleep(step.seconds)
+        while repeat == 0 or cycle < repeat:
+            cycle += 1
+            if repeat == 0:
+                notify(f"--- siklus {cycle}: ulang terus, tekan Ctrl+C untuk berhenti")
+            elif repeat > 1:
+                notify(f"--- siklus {cycle} dari {repeat}")
+            for step in steps:
+                notify(f"{step.label}: kiri={step.left:+d} kanan={step.right:+d}")
+                driver.apply(Command(step.left, step.right))
+                sleep(step.seconds)
     finally:
         try:
             driver.apply(Command(0, 0))
         finally:
             driver.stop()
         notify("STOP: semua motor dihentikan")
+    return cycle
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Tes GPIO motor MX1508 pada Raspberry Pi")
     parser.add_argument("--config", default="config.yaml", help="file konfigurasi robot")
     parser.add_argument("--motor", required=True,
-                        choices=("forward", "backward", "left", "right", "spin-left", "spin-right", "all"),
+                        choices=("forward", "backward", "maju-mundur", "left", "right",
+                                 "spin-left", "spin-right", "all"),
                         help="pola gerak yang diuji")
     parser.add_argument("--duty", type=int, default=50, help="PWM awal 1..max_pwm (default 50)")
     parser.add_argument("--seconds", type=float, default=0.5, help="durasi tiap gerak (default 0.5 s)")
     parser.add_argument("--pause", type=float, default=0.5, help="jeda netral antar gerak")
+    parser.add_argument("--loop", action="store_true",
+                        help="ulangi pola terus-menerus sampai Ctrl+C")
+    parser.add_argument("--repeat", type=int, default=1,
+                        help="jumlah siklus bila tidak memakai --loop (default 1)")
     parser.add_argument("--yes", action="store_true", help="lewati konfirmasi, pakai hanya saat aman")
     parser.add_argument("--mock", action="store_true", help="cetak urutan tanpa menyentuh GPIO")
     args = parser.parse_args(argv)
 
     if args.seconds <= 0 or args.pause < 0:
         parser.error("--seconds harus > 0 dan --pause tidak boleh negatif")
+    if args.repeat < 0:
+        parser.error("--repeat tidak boleh negatif")
+    repeat = 0 if args.loop else args.repeat
 
     cfg = load_config(args.config)
     if not 1 <= args.duty <= cfg.control.max_pwm:
@@ -116,7 +139,13 @@ def main(argv: Optional[list[str]] = None) -> int:
           f"{hw.right_front_dir_pin}/{hw.right_rear_dir_pin}, PWM {hw.pwm_frequency_hz} Hz")
     print("Angkat roda dari lantai, jalur harus kosong, siapkan pemutus daya motor.")
     total = sum(s.seconds for s in steps)
-    print(f"Tes {len(steps)} langkah, duty={args.duty}, total paling lama {total:.1f}s.")
+    if repeat == 0:
+        print(f"Tes {len(steps)} langkah, duty={args.duty}, ulang terus sampai Ctrl+C.")
+    elif repeat == 1:
+        print(f"Tes {len(steps)} langkah, duty={args.duty}, total paling lama {total:.1f}s.")
+    else:
+        print(f"Tes {len(steps)} langkah x {repeat} siklus, duty={args.duty}, "
+              f"total paling lama {total * repeat:.1f}s.")
     if not args.yes:
         try:
             if input("Ketik 'MULAI' untuk melanjutkan: ").strip() != "MULAI":
@@ -133,9 +162,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     else:
         driver = LgpioDriver(cfg.control, cfg.hardware, cfg.servo, use_servo=False)
     try:
-        run(steps, driver)
+        cycles = run(steps, driver, repeat=repeat)
+        if repeat != 0:
+            print(f"Selesai {cycles} siklus. Motor sudah berhenti.")
     except KeyboardInterrupt:
-        print("\nTes dihentikan oleh pengguna.")
+        print("\nTes dihentikan oleh pengguna; semua motor berhenti.")
     finally:
         driver.stop()
         close = getattr(driver, "close", None)

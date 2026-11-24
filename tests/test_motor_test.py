@@ -98,6 +98,39 @@ class RunTest(unittest.TestCase):
         self.assertTrue(any("maju" in m for m in messages))
 
 
+class RunRepeatTest(unittest.TestCase):
+    def test_repeat_runs_the_pattern_several_times(self):
+        driver = FakeDriver()
+        steps = [Step("maju", 40, 40, 0.1), Step("berhenti", 0, 0, 0.1)]
+        cycles = run(steps, driver=driver, sleep=lambda _s: None, repeat=3)
+        self.assertEqual(cycles, 3)
+        self.assertEqual(driver.applied.count((40, 40, None)), 3)
+        self.assertEqual(driver.stops, 1)
+
+    def test_loop_keeps_running_until_interrupted(self):
+        driver = FakeDriver()
+        steps = [Step("maju", 40, 40, 0.1)]
+
+        state = {"calls": 0}
+
+        def sleep_until_interrupt(_seconds):
+            state["calls"] += 1
+            if state["calls"] == 4:
+                raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            run(steps, driver=driver, sleep=sleep_until_interrupt, repeat=0)
+        self.assertEqual(state["calls"], 4)
+        self.assertEqual(driver.applied[-1], (0, 0, None))
+
+
+class ForwardBackwardPatternTest(unittest.TestCase):
+    def test_maju_mundur_alternates_full_sides(self):
+        steps = build_steps("maju-mundur", duty=50, seconds=1.0, pause=0.2, max_pwm=255)
+        moves = [(s.label, s.left, s.right) for s in steps if (s.left, s.right) != (0, 0)]
+        self.assertEqual(moves, [("maju", 50, 50), ("mundur", -50, -50)])
+
+
 class ServoStepsRemovedTest(unittest.TestCase):
     """Program tes motor tidak lagi menguji servo; servo tidak boleh disentuh."""
 

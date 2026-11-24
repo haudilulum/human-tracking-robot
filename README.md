@@ -140,16 +140,24 @@ PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \
 sudo PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \
   --motor all --duty 50 --seconds 0.5 --pause 1
 
+# Keempat roda maju/mundur bergantian terus-menerus untuk cek konfigurasi
+sudo PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \
+  --motor maju-mundur --duty 60 --seconds 1 --pause 0.2 --loop
+
 # Satu arah saja
 sudo PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \
   --motor forward --duty 40 --seconds 1
 ```
 
+`--loop` mengulang pola sampai `Ctrl+C` (motor langsung dihentikan), sedangkan
+`--repeat N` mengulang sejumlah siklus lalu berhenti sendiri. Pola
+`maju-mundur` menggerakkan keempat roda bersamaan: maju, jeda, mundur, jeda.
+
 Pada pin bawaan: PWM kiri-depan 17, kiri-belakang 22, kanan-depan 5,
 kanan-belakang 13; pin arah 27/23/6/19; PWM motor 1 kHz. Pin servo (12) tidak
 diklaim saat tes motor.
 
-Pilihan `--motor`: `forward`, `backward`, `left`, `right`, `spin-left`,
+Pilihan `--motor`: `forward`, `backward`, `maju-mundur`, `left`, `right`, `spin-left`,
 `spin-right`, atau `all`. Mulai duty rendah. Tiap gerak dibatasi durasinya, ada
 jeda stop, dan `Ctrl+C` mematikan motor. Angkat roda dari lantai, pastikan robot
 tidak dapat meluncur, serta siapkan cara memutus baterai motor. Jika motor

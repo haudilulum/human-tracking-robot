@@ -1,7 +1,7 @@
 import unittest
 
 from human_tracking_robot.hardware import Command
-from human_tracking_robot.motor_test import Step, build_steps, run, servo_steps
+from human_tracking_robot.motor_test import Step, build_steps, run
 
 
 class FakeDriver:
@@ -98,12 +98,13 @@ class RunTest(unittest.TestCase):
         self.assertTrue(any("maju" in m for m in messages))
 
 
-class ServoStepsTest(unittest.TestCase):
-    def test_sweep_visits_limits_and_returns_to_center(self):
-        steps = servo_steps(min_angle=10, max_angle=170, center_angle=90, seconds=0.5)
-        angles = [s.servo_angle for s in steps]
-        self.assertEqual(angles, [90, 10, 170, 90])
-        self.assertEqual((steps[0].left, steps[0].right), (0, 0))
+class ServoStepsRemovedTest(unittest.TestCase):
+    """Program tes motor tidak lagi menguji servo; servo tidak boleh disentuh."""
+
+    def test_motor_test_module_has_no_servo_steps(self):
+        import human_tracking_robot.motor_test as motor_test
+
+        self.assertFalse(hasattr(motor_test, "servo_steps"))
 
 
 if __name__ == "__main__":

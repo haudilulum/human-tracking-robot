@@ -124,33 +124,37 @@ Wajib berakhir dengan versi **5.x** dan path di dalam `.venv`. Kalau masih 4.x,
 deteksi akan selalu kosong — lihat catatan di bawah. `python3-opencv` dari apt
 tetap dipasang sebagai cadangan, tetapi paket di dalam venv yang dipakai.
 
-### Tes motor dan servo secara manual
+### Tes motor MX1508 lewat GPIO
 
-Program tes terpisah dari layanan tracking; tidak berjalan otomatis dan tidak
-menyalakan layanan systemd. Jalankan di Raspberry Pi dari folder repo:
+Program tes terpisah dari layanan tracking; tidak berjalan otomatis, tidak
+menyalakan systemd, dan tidak menyentuh pin servo (SG90 tetap diam). PWM dan
+arah dikirim ke pin IN driver lewat `lgpio` sesuai `config.yaml`. Jalankan di
+Raspberry Pi dari folder repo:
 
 ```bash
-# Lihat pilihan — tanpa argumen tes, GPIO tidak digerakkan
-sudo .venv/bin/python -m src.human_tracking_robot.motor_test --help
-
-# Simulasi tanpa menyentuh GPIO
-PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \\
+# Simulasi tanpa GPIO (cek urutan perintah saja)
+PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \
   --motor forward --duty 30 --seconds 0.5 --mock --yes
 
-# Tes roda kiri/kanan satu per satu; perlu konfirmasi MULAI
-sudo PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \\
+# Tes GPIO sungguhan, semua pola; perlu konfirmasi MULAI
+sudo PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \
   --motor all --duty 50 --seconds 0.5 --pause 1
 
-# Tes servo saja sesuai batas sudut konfigurasi
-sudo PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test --servo
+# Satu arah saja
+sudo PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \
+  --motor forward --duty 40 --seconds 1
 ```
 
-Pilihan motor: `forward`, `backward`, `left`, `right`, `spin-left`,
-`spin-right`, atau `all`. Mulai duty rendah. Tiap gerak dibatasi durasinya,
-ada jeda stop, dan `Ctrl+C` mematikan motor. Angkat roda dari lantai, pastikan
-robot tidak dapat meluncur, serta siapkan cara memutus baterai motor. Cabut
-baterai motor saat hanya ingin memeriksa urutan GPIO. Program ini memakai
-konfigurasi GPIO/MX1508 dari `config.yaml`.
+Pada pin bawaan: PWM kiri-depan 17, kiri-belakang 22, kanan-depan 5,
+kanan-belakang 13; pin arah 27/23/6/19; PWM motor 1 kHz. Pin servo (12) tidak
+diklaim saat tes motor.
+
+Pilihan `--motor`: `forward`, `backward`, `left`, `right`, `spin-left`,
+`spin-right`, atau `all`. Mulai duty rendah. Tiap gerak dibatasi durasinya, ada
+jeda stop, dan `Ctrl+C` mematikan motor. Angkat roda dari lantai, pastikan robot
+tidak dapat meluncur, serta siapkan cara memutus baterai motor. Jika motor
+berputar arah sebaliknya, ubah `left_invert`/`right_invert` di config, bukan
+kodenya.
 
 ## Mengirim pembaruan ke Pi (`scripts/deploy_pi.sh`)
 

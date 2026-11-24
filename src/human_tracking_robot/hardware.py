@@ -84,16 +84,21 @@ def servo_pulse_ms(angle: int, servo_cfg: ServoConfig) -> float:
 
 
 class LgpioDriver:
-    """Real driver using ``lgpio`` on Raspberry Pi OS Bookworm or newer."""
+    """Real driver using ``lgpio`` on Raspberry Pi OS Bookworm or newer.
+
+    ``use_servo=False`` dipakai program tes motor: pin servo tidak diklaim dan
+    tidak diberi PWM, jadi SG90 tidak ikut bergerak saat hanya MX1508 diuji.
+    """
 
     def __init__(self, control: ControlConfig, hardware: HardwareConfig,
-                 servo_cfg: ServoConfig) -> None:
+                 servo_cfg: ServoConfig, use_servo: bool = True) -> None:
         import lgpio  # type: ignore
 
         self._lgpio = lgpio
         self.control = control
         self.hardware = hardware
         self.servo_cfg = servo_cfg
+        self.use_servo = use_servo
         self.current_angle = servo_cfg.center_angle
 
         self._chip = lgpio.gpiochip_open(0)
@@ -106,12 +111,14 @@ class LgpioDriver:
             hardware.right_front_dir_pin,
             hardware.right_rear_pwm_pin,
             hardware.right_rear_dir_pin,
-            hardware.servo_pin,
         ]
+        if use_servo:
+            pins.append(hardware.servo_pin)
         for pin in pins:
             lgpio.gpio_claim_output(self._chip, pin, 0)
-        lgpio.tx_pwm(self._chip, hardware.servo_pin, servo_cfg.frequency_hz,
-                     servo_duty_percent(self.current_angle, servo_cfg))
+        if use_servo:
+            lgpio.tx_pwm(self._chip, hardware.servo_pin, servo_cfg.frequency_hz,
+                         servo_duty_percent(self.current_angle, servo_cfg))
 
     def apply(self, cmd: Command) -> Command:
         lg = self._lgpio
@@ -133,7 +140,7 @@ class LgpioDriver:
             (hw.right_rear_pwm_pin, rr_d),
         ):
             lg.tx_pwm(self._chip, pin, freq, duty * 100 / 255 if duty > 0 else 0)
-        if cmd.servo_angle is not None:
+        if self.use_servo and cmd.servo_angle is not None:
             self.current_angle = angle
             lg.tx_pwm(self._chip, hw.servo_pin,
                       self.servo_cfg.frequency_hz,
@@ -159,10 +166,11 @@ class MockDriver:
     """In-memory driver used for web testing without GPIO hardware."""
 
     def __init__(self, control: ControlConfig, hardware: HardwareConfig,
-                 servo_cfg: ServoConfig) -> None:
+                 servo_cfg: ServoConfig, use_servo: bool = True) -> None:
         self.control = control
         self.hardware = hardware
         self.servo_cfg = servo_cfg
+        self.use_servo = use_servo
         self.current_angle = servo_cfg.center_angle
         self.last: Command = Command()
         self.state: tuple[int, ...] = (
@@ -171,7 +179,8 @@ class MockDriver:
         self.stops = 0
 
     def apply(self, cmd: Command) -> Command:
-        self.state = apply_command(cmd, self.control, self.servo_cfg, self.current_angle)
+        effective = cmd if self.use_servo else Command(cmd.left, cmd.right)
+        self.state = apply_command(effective, self.control, self.servo_cfg, self.current_angle)
         self.current_angle = self.state[8]
         self.last = cmd
         return cmd
@@ -186,11 +195,11 @@ class MockDriver:
 
 
 def build_driver(control: ControlConfig, hardware: HardwareConfig,
-                 servo_cfg: ServoConfig, mock: bool):
+                 servo_cfg: ServoConfig, mock: bool, use_servo: bool = True):
     if mock:
-        return MockDriver(control, hardware, servo_cfg)
+        return MockDriver(control, hardware, servo_cfg, use_servo=use_servo)
     try:
-        return LgpioDriver(control, hardware, servo_cfg)
+        return LgpioDriver(control, hardware, servo_cfg, use_servo=use_servo)
     except Exception as exc:  # pragma: no cover - depends on hardware
         raise RuntimeError(
             "Failed to initialise GPIO hardware. Install lgpio "

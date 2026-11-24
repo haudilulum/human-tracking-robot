@@ -124,7 +124,35 @@ Wajib berakhir dengan versi **5.x** dan path di dalam `.venv`. Kalau masih 4.x,
 deteksi akan selalu kosong — lihat catatan di bawah. `python3-opencv` dari apt
 tetap dipasang sebagai cadangan, tetapi paket di dalam venv yang dipakai.
 
-### Mengirim pembaruan ke Pi (`scripts/deploy_pi.sh`)
+### Tes motor dan servo secara manual
+
+Program tes terpisah dari layanan tracking; tidak berjalan otomatis dan tidak
+menyalakan layanan systemd. Jalankan di Raspberry Pi dari folder repo:
+
+```bash
+# Lihat pilihan — tanpa argumen tes, GPIO tidak digerakkan
+sudo .venv/bin/python -m src.human_tracking_robot.motor_test --help
+
+# Simulasi tanpa menyentuh GPIO
+PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \\
+  --motor forward --duty 30 --seconds 0.5 --mock --yes
+
+# Tes roda kiri/kanan satu per satu; perlu konfirmasi MULAI
+sudo PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \\
+  --motor all --duty 50 --seconds 0.5 --pause 1
+
+# Tes servo saja sesuai batas sudut konfigurasi
+sudo PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test --servo
+```
+
+Pilihan motor: `forward`, `backward`, `left`, `right`, `spin-left`,
+`spin-right`, atau `all`. Mulai duty rendah. Tiap gerak dibatasi durasinya,
+ada jeda stop, dan `Ctrl+C` mematikan motor. Angkat roda dari lantai, pastikan
+robot tidak dapat meluncur, serta siapkan cara memutus baterai motor. Cabut
+baterai motor saat hanya ingin memeriksa urutan GPIO. Program ini memakai
+konfigurasi GPIO/MX1508 dari `config.yaml`.
+
+## Mengirim pembaruan ke Pi (`scripts/deploy_pi.sh`)
 
 Pi tidak perlu akses GitHub. Tarik commit di laptop, lalu salin isi repo.
 Default target `pi@10.40.47.20:~/human-tracking-robot`:

@@ -1,0 +1,110 @@
+import unittest
+
+from human_tracking_robot.hardware import Command
+from human_tracking_robot.motor_test import Step, build_steps, run, servo_steps
+
+
+class FakeDriver:
+    def __init__(self):
+        self.applied = []
+        self.stops = 0
+
+    def apply(self, cmd):
+        self.applied.append((cmd.left, cmd.right, cmd.servo_angle))
+        return cmd
+
+    def stop(self):
+        self.stops += 1
+
+
+class BuildStepsTest(unittest.TestCase):
+    def test_forward_drives_both_sides_forward(self):
+        steps = build_steps("forward", duty=60, seconds=1.0, pause=0.3, max_pwm=255)
+        move = steps[0]
+        self.assertEqual((move.label, move.left, move.right), ("maju", 60, 60))
+        self.assertAlmostEqual(move.seconds, 1.0)
+
+    def test_backward_uses_negative_signed_duty(self):
+        steps = build_steps("backward", duty=50, seconds=1.0, pause=0.3, max_pwm=255)
+        self.assertEqual((steps[0].left, steps[0].right), (-50, -50))
+
+    def test_left_moves_only_left_side(self):
+        steps = build_steps("left", duty=40, seconds=0.5, pause=0.3, max_pwm=255)
+        self.assertEqual((steps[0].left, steps[0].right), (40, 0))
+
+    def test_spin_left_runs_sides_in_opposite_directions(self):
+        steps = build_steps("spin-left", duty=40, seconds=0.5, pause=0.3, max_pwm=255)
+        self.assertEqual((steps[0].left, steps[0].right), (-40, 40))
+
+    def test_every_motion_step_is_followed_by_stop(self):
+        steps = build_steps("all", duty=40, seconds=0.2, pause=0.1, max_pwm=255)
+        labels = [s.label for s in steps]
+        stops = [i for i, s in enumerate(steps) if (s.left, s.right) == (0, 0)]
+        self.assertTrue(stops, "harus ada langkah berhenti")
+        for i in stops:
+            self.assertEqual(labels[i], "berhenti")
+            self.assertGreater(i, 0)
+            self.assertNotEqual((steps[i - 1].left, steps[i - 1].right), (0, 0))
+        self.assertEqual((steps[-1].left, steps[-1].right), (0, 0))
+
+    def test_all_contains_each_direction_once(self):
+        steps = build_steps("all", duty=40, seconds=0.1, pause=0.1, max_pwm=255)
+        moves = [(s.left, s.right) for s in steps if (s.left, s.right) != (0, 0)]
+        self.assertEqual(
+            moves,
+            [(40, 40), (40, 0), (0, 40), (40, -40), (-40, 40), (-40, -40)],
+        )
+
+    def test_duty_is_clamped_to_max_pwm(self):
+        steps = build_steps("forward", duty=400, seconds=1.0, pause=0.1, max_pwm=200)
+        self.assertEqual(steps[0].left, 200)
+        self.assertEqual(steps[0].right, 200)
+
+    def test_zero_duty_is_rejected(self):
+        with self.assertRaises(ValueError):
+            build_steps("forward", duty=0, seconds=1.0, pause=0.1, max_pwm=255)
+
+    def test_unknown_kind_is_rejected(self):
+        with self.assertRaises(ValueError):
+            build_steps("terbang", duty=40, seconds=1.0, pause=0.1, max_pwm=255)
+
+
+class RunTest(unittest.TestCase):
+    def test_run_applies_each_step_and_sleeps_its_duration(self):
+        driver = FakeDriver()
+        steps = [Step("maju", 60, 60, 0.4), Step("berhenti", 0, 0, 0.1)]
+        slept = []
+        run(steps, driver=driver, sleep=slept.append)
+        self.assertEqual(driver.applied, [(60, 60, None), (0, 0, None), (0, 0, None)])
+        self.assertEqual(slept, [0.4, 0.1])
+        self.assertEqual(driver.stops, 1)
+
+    def test_run_stops_motors_when_interrupted(self):
+        driver = FakeDriver()
+        steps = [Step("maju", 60, 60, 5.0), Step("berhenti", 0, 0, 0.1)]
+
+        def interrupted(_seconds):
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            run(steps, driver=driver, sleep=interrupted)
+        self.assertEqual(driver.applied[-1], (0, 0, None))
+
+    def test_run_reports_progress(self):
+        driver = FakeDriver()
+        messages = []
+        run([Step("maju", 30, 30, 0.1)], driver=driver, sleep=lambda _s: None,
+            notify=messages.append)
+        self.assertTrue(any("maju" in m for m in messages))
+
+
+class ServoStepsTest(unittest.TestCase):
+    def test_sweep_visits_limits_and_returns_to_center(self):
+        steps = servo_steps(min_angle=10, max_angle=170, center_angle=90, seconds=0.5)
+        angles = [s.servo_angle for s in steps]
+        self.assertEqual(angles, [90, 10, 170, 90])
+        self.assertEqual((steps[0].left, steps[0].right), (0, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

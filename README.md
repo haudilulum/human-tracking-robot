@@ -128,14 +128,11 @@ tetap dipasang sebagai cadangan, tetapi paket di dalam venv yang dipakai.
 
 Program tes terpisah dari layanan tracking; tidak berjalan otomatis, tidak
 menyalakan systemd, dan tidak menyentuh pin servo (SG90 tetap diam). PWM dan
-arah dikirim ke pin IN driver lewat `lgpio` sesuai `config.yaml`. Jalankan di
-Raspberry Pi dari folder repo:
+arah dikirim ke pin IN driver lewat `lgpio` sesuai `config.yaml`, jadi program
+ini harus dijalankan di Raspberry Pi dengan driver MX1508 tersambung — tidak
+ada mode simulasi. Jalankan dari folder repo:
 
 ```bash
-# Simulasi tanpa GPIO (cek urutan perintah saja)
-PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \
-  --motor forward --duty 30 --seconds 0.5 --mock --yes
-
 # Tes GPIO sungguhan, semua pola; perlu konfirmasi MULAI
 sudo PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \
   --motor all --duty 50 --seconds 0.5 --pause 1

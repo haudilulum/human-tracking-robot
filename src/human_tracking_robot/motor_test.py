@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Callable, Iterable, Optional, Protocol
 
 from .config import load_config
-from .hardware import Command, LgpioDriver, MockDriver
+from .hardware import Command, LgpioDriver
 
 
 @dataclass(frozen=True)
@@ -115,7 +115,6 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--repeat", type=int, default=1,
                         help="jumlah siklus bila tidak memakai --loop (default 1)")
     parser.add_argument("--yes", action="store_true", help="lewati konfirmasi, pakai hanya saat aman")
-    parser.add_argument("--mock", action="store_true", help="cetak urutan tanpa menyentuh GPIO")
     args = parser.parse_args(argv)
 
     if args.seconds <= 0 or args.pause < 0:
@@ -155,12 +154,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             print("Tidak ada input interaktif; dibatalkan. Pakai --yes hanya bila aman.")
             return 1
 
-    mock_driver: Optional[MockDriver] = None
-    if args.mock:
-        mock_driver = MockDriver(cfg.control, cfg.hardware, cfg.servo, use_servo=False)
-        driver: Driver = mock_driver
-    else:
-        driver = LgpioDriver(cfg.control, cfg.hardware, cfg.servo, use_servo=False)
+    driver: Driver = LgpioDriver(cfg.control, cfg.hardware, cfg.servo, use_servo=False)
     try:
         cycles = run(steps, driver, repeat=repeat)
         if repeat != 0:
@@ -172,9 +166,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         close = getattr(driver, "close", None)
         if close is not None:
             close()
-    if mock_driver is not None:
-        lf, lf_b, lr, lr_b, rf, rf_b, rr, rr_b, _angle = mock_driver.state
-        print(f"state mock: LF={lf} LR={lr} RF={rf} RR={rr}")
     return 0
 
 

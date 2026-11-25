@@ -199,13 +199,36 @@ setelan efektif dari Pi sebagai bukti file sudah sampai:
 model=/home/pi/human-tracking-robot/models/yolov8n-416.onnx input=416 timeout=2.5
 ```
 
-Yang **tidak** dikirim maupun dihapus: `.git`, `.venv`, `models/`,
-`config.local.yaml`, `*.csv`, `*.log`. Jadi model 416 dan kalibrasi lokal di Pi
-aman. Setelah itu restart layanan:
+Yang **tidak** dikirim maupun dihapus: `.git`, `.venv`, `config.local.yaml`,
+`*.csv`, `*.log`. Model ONNX di `models/` **ikut** tersalin (sekali ~13 MB,
+sesudahnya hanya bila file berubah) karena model tidak ada di git. Kalibrasi
+lokal di `config.local.yaml` tetap aman karena dikecualikan.
+
+### Menyalakan otomatis saat boot (systemd)
+
+Kalau `sudo systemctl status human-tracking-robot` menjawab *Unit ... could not
+be found*, layanannya belum dipasang. Pasang sekali dari folder repo di Pi:
 
 ```bash
-ssh pi@raspberrypi.local sudo systemctl restart human-tracking-robot
+cd ~/human-tracking-robot
+scripts/install_service.sh                 # driver GPIO asli
+scripts/install_service.sh --mock-motors   # uji web+kamera tanpa GPIO
+scripts/install_service.sh --dry-run       # lihat unit-nya dulu, tidak dipasang
 ```
+
+Skrip membuat `/etc/systemd/system/human-tracking-robot.service` dengan
+`User=root` (akses `/dev/gpiochip*` dan kamera), `PYTHONPATH=src`,
+`Restart=on-failure`, lalu `enable --now`. Setelah itu:
+
+```bash
+sudo systemctl restart human-tracking-robot   # terapkan config/kode baru
+sudo systemctl status  human-tracking-robot
+journalctl -u human-tracking-robot -f         # log langsung
+```
+
+Selama layanan belum dipasang dan program dijalankan manual
+(`python3 -m human_tracking_robot`), cukup `Ctrl+C` lalu jalankan lagi untuk
+menerapkan perubahan — Pi tidak perlu di-reboot.
 
 ### Laptop / PC (x86_64)
 

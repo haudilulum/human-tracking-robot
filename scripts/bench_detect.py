@@ -60,16 +60,20 @@ def grab_frame(config, use_camera: bool) -> tuple[np.ndarray, str]:
     camera = CameraService(config, mock=False)
     camera.start()
     deadline = time.monotonic() + 5.0
-    frame = None
+    jpeg = None
     while time.monotonic() < deadline:
-        frame, _ = camera.snapshot()
-        if frame is not None:
+        # snapshot() mengembalikan JPEG siap kirim (bukan array BGR).
+        jpeg, _ = camera.snapshot()
+        if jpeg:
             break
         time.sleep(0.1)
     camera.stop()
-    if frame is None:
+    if not jpeg:
         raise SystemExit("Kamera tidak memberi frame dalam 5 s. "
                          "Pakai --synthetic untuk mengukur tanpa kamera.")
+    frame = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if frame is None:
+        raise SystemExit("Frame kamera gagal didekode. Pakai --synthetic.")
     return frame, f"kamera {frame.shape[1]}x{frame.shape[0]}"
 
 

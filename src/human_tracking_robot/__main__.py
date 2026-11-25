@@ -18,6 +18,7 @@ import threading
 from .camera import CameraService
 from .config import default_config_path, load_config
 from .control import TargetController
+from .detector import apply_thread_limit
 from .hardware import build_driver
 from .web import create_app, run_control_loop
 
@@ -60,6 +61,9 @@ def main(argv=None) -> int:
         log.info("Running with MOCK MOTORS: real camera, simulated GPIO.")
     else:
         log.info("Running in FULL mode: real GPIO and camera.")
+
+    threads = apply_thread_limit(config.detection)
+    log.info("OpenCV threads: %s", threads)
 
     mock_driver = args.mock or args.mock_motors
     mock_camera = args.mock

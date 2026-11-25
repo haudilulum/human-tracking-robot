@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import List, Optional
+from collections import deque
+from typing import Deque, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -23,7 +24,19 @@ from .config import AppConfig
 from .control import Detection
 from .detector import YoloV8Detector, load_model_net
 from . import overlay
-from .tracking import BoxFlowTracker
+from .tracking import FLOW_SCALE, BoxFlowTracker, catch_up_boxes
+
+# Berapa frame kamera disimpan untuk catch-up. 90 frame ~ 6 detik pada 15 FPS;
+# cukup menutup inferensi 640 di Pi (4,1 s) tanpa memakan RAM berarti, karena
+# yang disimpan hanya citra grayscale skala 1/2 (~43 KB/frame).
+RING_FRAMES = 90
+
+
+def _ema(old: float, new: float, alpha: float = 0.2) -> float:
+    """Rata-rata bergerak eksponensial untuk angka FPS/latensi."""
+    if old <= 0:
+        return float(new)
+    return (1.0 - alpha) * old + alpha * new
 
 
 class CameraService:
@@ -53,6 +66,23 @@ class CameraService:
         self._tracker = BoxFlowTracker(
             enabled=getattr(config.camera, "flow_enabled", True)
         )
+        # Ring grayscale: kotak hasil inferensi digeser lewat frame-frame yang
+        # terekam selama inferensi supaya tidak tampil tertinggal.
+        self._ring: Deque[Tuple[int, np.ndarray]] = deque(maxlen=RING_FRAMES)
+        self._frame_seq = 0
+        self._pending_seq: Optional[int] = None
+        self._pending_at: float = 0.0
+        # Statistik ringkas untuk dashboard/diagnosa (diisi sambil jalan).
+        self._metrics = {
+            "stream_fps": 0.0,
+            "detect_fps": 0.0,
+            "infer_ms": 0.0,
+            "catch_up_ms": 0.0,
+            "frame_age_ms": 0.0,
+            "ring_frames": 0,
+        }
+        self._last_tick_at = 0.0
+        self._last_detect_at = 0.0
 
         if not mock:
             self._init_detector()
@@ -124,6 +154,26 @@ class CameraService:
             if elapsed < interval:
                 time.sleep(interval - elapsed)
 
+    def _ensure_ring(self) -> None:
+        """Siapkan ring catch-up dan metrik; aman untuk objek tanpa __init__."""
+        if getattr(self, "_ring", None) is None:
+            self._ring = deque(maxlen=RING_FRAMES)
+        if not hasattr(self, "_frame_seq"):
+            self._frame_seq = 0
+        if not hasattr(self, "_pending_seq"):
+            self._pending_seq = None
+        if not hasattr(self, "_pending_at"):
+            self._pending_at = 0.0
+        if not hasattr(self, "_metrics"):
+            self._metrics = {
+                "stream_fps": 0.0, "detect_fps": 0.0, "infer_ms": 0.0,
+                "catch_up_ms": 0.0, "frame_age_ms": 0.0, "ring_frames": 0,
+            }
+        if not hasattr(self, "_last_tick_at"):
+            self._last_tick_at = 0.0
+        if not hasattr(self, "_last_detect_at"):
+            self._last_detect_at = 0.0
+
     def _ensure_flow(self) -> None:
         """Siapkan state pelacak; aman untuk objek yang dibuat tanpa __init__."""
         if getattr(self, "_tracker", None) is None:
@@ -138,6 +188,7 @@ class CameraService:
             self._tracked_seq = -1
 
     def _tick(self) -> None:
+        self._ensure_ring()
         target_w = self.config.camera.process_width
         target_h = self.config.camera.process_height
         if self.mock:
@@ -170,14 +221,37 @@ class CameraService:
                 for d in detections
             ]
         jpeg = self._encode(frame, detections)
-        self._last_frame_at = time.monotonic()
+        now = time.monotonic()
+        self._last_frame_at = now
+        gray = None
+        if not self.mock:
+            tracker = getattr(self, "_tracker", None)
+            if tracker is not None:
+                gray = tracker.current_gray()
+        if gray is None:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            if FLOW_SCALE < 1.0:
+                gray = cv2.resize(gray, None, fx=FLOW_SCALE, fy=FLOW_SCALE,
+                                  interpolation=cv2.INTER_AREA)
         with self._lock:
+            self._frame_seq += 1
+            self._ring.append((self._frame_seq, gray))
             self._latest_frame = frame
             self._latest_jpeg = jpeg
+            # Simpan frame + waktunya: hasil inferensi nanti digeser lewat
+            # frame-frame berikutnya sampai frame terbaru (catch-up).
             self._pending_frame = frame.copy()
+            self._pending_seq = self._frame_seq
+            self._pending_at = now
             # Kontrol membaca deteksi lewat snapshot(); simpan hasil yang sudah
             # digeser flow, bukan kotak basi dari inferensi terakhir.
             self._detections = detections
+            self._metrics["ring_frames"] = len(self._ring)
+            if self._last_tick_at:
+                dt = now - self._last_tick_at
+                if dt > 0:
+                    self._metrics["stream_fps"] = _ema(self._metrics["stream_fps"], 1.0 / dt)
+            self._last_tick_at = now
 
     def _detect_loop(self) -> None:
         while self._running:
@@ -186,23 +260,80 @@ class CameraService:
             # agar thread capture sempat menukar frame dan CPU tetap adil.
             time.sleep(0.01)
 
+    def _catch_up(self, detections: List[Detection], seq: Optional[int]) -> List[Detection]:
+        """Geser kotak hasil inferensi ke frame kamera terbaru.
+
+        Hanya dipakai bila flow aktif dan frame inferensi masih tersimpan di
+        ring; jika tidak, kotak dibiarkan apa adanya (lebih baik tertinggal
+        daripada digeser berdasarkan data yang salah).
+        """
+        if not detections or seq is None:
+            return detections
+        camera_cfg = self.config.camera
+        if not getattr(camera_cfg, "catch_up", True):
+            return detections
+        if not getattr(camera_cfg, "flow_enabled", True):
+            return detections
+        with self._lock:
+            if not self._ring or self._ring[0][0] > seq:
+                return detections
+            grays = [gray for number, gray in self._ring if number >= seq]
+        if len(grays) < 2:
+            return detections
+        return catch_up_boxes(detections, grays, FLOW_SCALE)
+
+    def metrics(self) -> dict:
+        """Statistik ringkas: FPS stream, biaya inferensi, dan catch-up."""
+        self._ensure_ring()
+        with self._lock:
+            values = dict(self._metrics)
+        values["stream_fps"] = round(values["stream_fps"], 1)
+        values["detect_fps"] = round(values["detect_fps"], 2)
+        for key in ("infer_ms", "catch_up_ms", "frame_age_ms"):
+            values[key] = round(values[key], 1)
+        for key, value in list(values.items()):
+            if isinstance(value, float):
+                values[key] = round(value, 1)
+        return values
+
     def _detect_once(self) -> None:
         if self._detector is None:
             return
+        self._ensure_ring()
         with self._lock:
             frame = self._pending_frame
+            seq = self._pending_seq
+            pending_at = self._pending_at
             self._pending_frame = None
         if frame is None:
             return
+        started = time.monotonic()
         try:
             detections = self._detector.detect(frame)
         except Exception as exc:  # pragma: no cover - hardware/model path
             self._error = f"deteksi gagal: {exc}"
             return
+        inferred_at = time.monotonic()
+        # Kotak masih menggambarkan frame saat inferensi dimulai. Geser lewat
+        # frame yang terekam selama inferensi supaya tidak tertinggal ~1,7 s.
+        detections = self._catch_up(detections, seq)
+        finished = time.monotonic()
         with self._lock:
             self._ensure_flow()
             self._detected = detections
             self._detected_seq += 1
+            self._metrics["infer_ms"] = (inferred_at - started) * 1000.0
+            self._metrics["catch_up_ms"] = (finished - inferred_at) * 1000.0
+            # Usia frame yang kotaknya baru terbit (sebelum catch-up); setelah
+            # catch-up kotak sudah sejajar frame terbaru.
+            self._metrics["frame_age_ms"] = (finished - pending_at) * 1000.0
+            if self._last_detect_at:
+                interval = finished - self._last_detect_at
+                if interval > 0:
+                    self._metrics["detect_fps"] = _ema(
+                        self._metrics["detect_fps"], 1.0 / interval
+                    )
+            self._last_detect_at = finished
             # Jangan publish ke self._detections di sini: kotak detektor belum
             # digeser optical flow dan belum punya tanda tangan warna. _tick()
             # yang menerbitkan versi siap pakai, jadi kontrol tidak pernah

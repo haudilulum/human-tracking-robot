@@ -294,6 +294,44 @@ Keduanya bukan pengenal orang (re-ID). Dua orang dengan pakaian sangat mirip
 masih bisa tertukar; kalau itu masalah, naikkan ambang atau tambahkan model
 re-ID seperti OSNet.
 
+### Kenapa gerakan terasa patah-patah / delay
+
+Penyebab utamanya **waktu inferensi**, bukan resolusi layar atau FPS kamera.
+YOLOv8n di Pi 3B+ butuh ~1,75 s per frame pada input 416 (640 = 4,1 s,
+320 = 1,03 s). Artinya kotak baru terbit ~2 kali per detik, dan sebelum ada
+catch-up kotak itu juga menggambarkan orang **1,75 s yang lalu** — orang sudah
+berjalan 1–2 meter saat kotaknya muncul.
+
+Yang sekarang dikerjakan kode untuk menutupinya:
+
+1. **Optical flow antar-frame** (`camera.flow_enabled`) menggeser kotak pada
+   tiap frame kamera 15 FPS, jadi kotak tidak diam menunggu inferensi.
+2. **Catch-up** (`camera.catch_up`) merambatkan kotak hasil inferensi melewati
+   frame-frame yang terekam selama inferensi berjalan, jadi saat terbit kotak
+   sudah di posisi sekarang. Diuji dengan detektor 0,5 s dan orang bergerak
+   90 px/s: jarak kotak ke orang turun dari **78 px → 12 px**, dengan biaya
+   tambahan 12–20 ms sekali per deteksi (bukan per frame).
+3. **Batas thread OpenCV** (`detection.threads: 3`) menyisakan satu core untuk
+   capture + encode JPEG, supaya video tidak tersendat saat inferensi jalan.
+
+Angka sebenarnya bisa dibaca di dashboard (baris `Stream` dan `Deteksi`) atau
+`GET /state` → `metrics`: `stream_fps`, `detect_fps`, `infer_ms`,
+`catch_up_ms`, `frame_age_ms`. Cara membacanya:
+
+- `stream_fps` jauh di bawah `camera.fps` (15) → CPU penuh: turunkan
+  `camera.process_width/height` (480×360 → 320×240), atau `detection.threads`
+  ke 2.
+- `infer_ms` masih ~1700 dan gerakan masih terlalu tertinggal → pakai model
+  320: `python3 scripts/download_model.py --imgsz 320`, ubah `model_path`
+  serta `input_*` ke 320, dan `target_timeout_s` ke 1.5. Deteksi jadi ~1 FPS,
+  lebih responsif, tapi orang kecil di kejauhan lebih sering terlewat.
+- `catch_up_ms` besar (ratusan ms) → frame rate kamera terlalu tinggi untuk
+  CPU; turunkan `camera.fps` ke 10.
+
+Resolusi input model (416) memang berpengaruh linear terhadap delay, tetapi
+menaikkan/menurunkan resolusi stream (480×360) tidak memperbaiki delay kotak —
+itu hanya memengaruhi beban encode dan tampilan.
+
 Karena kotak hasil flow diterbitkan pada setiap frame kamera, kontroler terus
 memperbarui `last_seen_at` selama target terlihat — `target_timeout_s` baru
 berfungsi sebagai pengaman ketika frame berhenti datang. Kalau

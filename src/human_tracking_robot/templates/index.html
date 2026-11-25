@@ -34,7 +34,9 @@
   <div class="status">
     Target: <span id="target-state" class="badge off">unlocked</span><br>
     Detections: <span id="det-count">0</span><br>
-    Driver: <span id="driver">–</span>
+    Driver: <span id="driver">–</span><br>
+    Stream: <span id="fps">–</span><br>
+    Deteksi: <span id="detfps">–</span>
   </div>
   <p class="hint">Kotak <strong style="color:#ff8c00">oranye</strong> + label TARGET = orang yang dikunci.
     Angka pada label = akurasi deteksi YOLO (%).</p>
@@ -97,6 +99,12 @@
           Math.round(best * 100) + "%)";
       }
       $("driver").textContent = state.mock ? "mock" : "gpio";
+      const m = state.metrics || {};
+      $("fps").textContent = m.stream_fps ? m.stream_fps.toFixed(1) + " fps" : "–";
+      $("detfps").textContent = m.detect_fps
+        ? m.detect_fps.toFixed(2) + " fps (" + Math.round(m.infer_ms) + " ms + catch-up " +
+          Math.round(m.catch_up_ms) + " ms)"
+        : "–";
       $("btn-unlock").disabled = !locked;
     } catch (_) { /* keep polling */ }
   }

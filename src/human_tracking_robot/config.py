@@ -16,6 +16,9 @@ class CameraConfig:
     capture_height: int = 480
     # Geser kotak dengan optical flow di antara dua inferensi.
     flow_enabled: bool = True
+    # Geser kotak hasil inferensi melewati frame selama inferensi berjalan
+    # (catch-up), supaya kotak tidak tertinggal ~1,7 s di belakang orang.
+    catch_up: bool = True
 
 
 @dataclass
@@ -26,6 +29,9 @@ class DetectionConfig:
     confidence: float
     min_height_px: int
     max_targets: int
+    # Batas thread OpenCV (dnn + operasi gambar). 0 = biarkan OpenCV memakai
+    # semua core; 3 menyisakan satu core untuk capture/encode di Pi 3B+.
+    threads: int = 0
 
 
 @dataclass

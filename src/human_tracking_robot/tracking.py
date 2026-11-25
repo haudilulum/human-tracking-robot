@@ -51,6 +51,79 @@ def _median(values: np.ndarray) -> float:
     return float(0.5 * (ordered[middle - 1] + ordered[middle]))
 
 
+def catch_up_boxes(boxes: Sequence[Detection], grays: Sequence[np.ndarray],
+                   scale: float = FLOW_SCALE,
+                   max_shift_px: float = 240.0) -> List[Detection]:
+    """Geser kotak dari frame inferensi ke frame kamera terbaru.
+
+    Inferensi lambat (~1,7 s di Pi 3B+), jadi kotak yang baru selesai dihitung
+    sebenarnya menggambarkan orang 1,7 s lalu. Fungsi ini merambatkan kotak
+    melewati frame-frame yang terekam selama inferensi (Lucas-Kanade
+    berantai), sehingga saat terbit kotak sudah berada di posisi sekarang.
+    Tanpa ini target terlihat tertinggal jauh di belakang orangnya.
+
+    ``grays`` harus berurutan dari frame yang diinferensi sampai frame
+    terbaru, semuanya pada skala ``scale``.
+    """
+    if not boxes or len(grays) < 2:
+        return list(boxes)
+
+    first = grays[0]
+    height, width = first.shape[:2]
+    frame_w = width / scale if scale > 0 else float(width)
+    frame_h = height / scale if scale > 0 else float(height)
+    results: List[Detection] = []
+
+    for box in boxes:
+        mask = np.zeros(first.shape, dtype=np.uint8)
+        x0 = max(0, int(box.x * scale))
+        y0 = max(0, int(box.y * scale))
+        x1 = min(width, int((box.x + box.w) * scale))
+        y1 = min(height, int((box.y + box.h) * scale))
+        if x1 - x0 < 3 or y1 - y0 < 3:
+            results.append(box)
+            continue
+        mask[y0:y1, x0:x1] = 255
+        seeded = cv2.goodFeaturesToTrack(
+            first, maxCorners=8, qualityLevel=0.01,
+            minDistance=max(2, int(5 * scale)), mask=mask,
+        )
+        if seeded is None or len(seeded) < 4:
+            results.append(box)
+            continue
+
+        current = seeded.reshape(-1, 2).astype(np.float32)
+        origin = current.copy()
+        previous = first
+        lost = False
+        for gray in grays[1:]:
+            nxt, status, _ = cv2.calcOpticalFlowPyrLK(
+                previous, gray, current.reshape(-1, 1, 2), None, **LK_PARAMS
+            )
+            if nxt is None or status is None:
+                lost = True
+                break
+            ok = status.reshape(-1) == 1
+            if int(ok.sum()) < 4:
+                lost = True
+                break
+            current = nxt.reshape(-1, 2)[ok]
+            origin = origin[ok]
+            previous = gray
+        if lost or len(current) < 4:
+            results.append(box)
+            continue
+
+        delta = current - origin
+        dx = _median(delta[:, 0]) / scale
+        dy = _median(delta[:, 1]) / scale
+        dx = max(-max_shift_px, min(max_shift_px, dx))
+        dy = max(-max_shift_px, min(max_shift_px, dy))
+        moved = Detection(box.x + dx, box.y + dy, box.w, box.h, box.weight, box.hist)
+        results.append(BoxFlowTracker._clamp_box(moved, int(frame_w), int(frame_h)))
+    return results
+
+
 class BoxFlowTracker:
     def __init__(self, enabled: bool = True, max_points: int = 8,
                  min_points: int = 4, scale: float = FLOW_SCALE) -> None:
@@ -102,6 +175,10 @@ class BoxFlowTracker:
         self._boxes = tracked
         self._points = next_points
         return list(tracked)
+
+    def current_gray(self) -> Optional[np.ndarray]:
+        """Gray skala kerja untuk frame terakhir (dipakai ring catch-up)."""
+        return self._prev_gray
 
     def invalidate(self) -> None:
         self._boxes = []

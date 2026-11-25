@@ -108,6 +108,7 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
             "target": _target_state(controller, now),
             "detections": [public(d) for d in detections],
             "frame": {"width": frame_w, "height": camera_cfg.process_height},
+            "metrics": _metrics(camera),
             "mock": mock,
             "camera_error": camera.last_error(),
         }
@@ -137,6 +138,17 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
         return jsonify({"ok": True, "stopped": True})
 
     return app
+
+
+def _metrics(camera) -> dict:
+    """Statistik kamera/deteksi untuk diagnosa (kosong untuk kamera dummy)."""
+    metrics = getattr(camera, "metrics", None)
+    if metrics is None:
+        return {}
+    try:
+        return metrics()
+    except Exception:  # pragma: no cover - kamera mock minimal di tes
+        return {}
 
 
 def _target_state(controller, now: float) -> Optional[dict]:

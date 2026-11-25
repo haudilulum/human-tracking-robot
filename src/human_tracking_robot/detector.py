@@ -29,6 +29,19 @@ class DetectorUnavailableError(RuntimeError):
     """Model deteksi tidak tersedia sehingga deteksi tidak bisa berjalan."""
 
 
+def apply_thread_limit(cfg: DetectionConfig) -> int:
+    """Batasi thread OpenCV sesuai config dan kembalikan jumlah thread aktif.
+
+    cv2.dnn memakai seluruh core secara default. Di Pi 3B+ itu membuat thread
+    capture kalah berebut CPU sehingga stream MJPEG tersendat, jadi sisakan
+    satu core (``detection.threads: 3``).
+    """
+    threads = int(getattr(cfg, "threads", 0) or 0)
+    if threads > 0:
+        cv2.setNumThreads(threads)
+    return cv2.getNumThreads()
+
+
 def load_model_net(model_path: str) -> cv2.dnn.Net:
     """Muat model ONNX; munculkan error jelas jika file belum diunduh."""
     path = Path(model_path)

@@ -12,6 +12,9 @@ camera:
   capture_height: 480
   # Geser kotak dengan optical flow di antara dua inferensi (~6 ms/frame).
   flow_enabled: true
+  # Geser kotak hasil inferensi melewati frame yang terekam selama inferensi
+  # (catch-up). Tanpa ini kotak tampil ~1,7 s tertinggal dari orangnya.
+  catch_up: true
 detection:
   # YOLOv8n COCO: lebih akurat dari HOG, mendeteksi setengah badan/terpotong.
   # Default = setelan terukur di Raspberry Pi 3B+: 416 -> ~1,75 s/frame
@@ -25,6 +28,10 @@ detection:
   model_path: models/yolov8n-416.onnx
   input_width: 416
   input_height: 416
+  # Batas thread OpenCV. Pi 3B+ punya 4 core; 3 menyisakan satu core untuk
+  # capture + encode JPEG + web, jadi video tidak "patah-patah". 0 = semua core
+  # (inferensi sedikit lebih cepat, stream lebih tersendat).
+  threads: 3
   confidence: 0.35
   min_height_px: 50
   max_targets: 10

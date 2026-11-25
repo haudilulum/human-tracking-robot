@@ -82,11 +82,15 @@ def main(argv=None) -> int:
     parser.add_argument("--frames", type=int, default=5, help="jumlah inferensi (default 5)")
     parser.add_argument("--synthetic", action="store_true",
                         help="pakai frame sintetis (tanpa kamera)")
+    parser.add_argument("--threads", type=int, default=None,
+                        help="paksa jumlah thread OpenCV (mis. 4/3/2/1)")
     args = parser.parse_args(argv)
 
     config = load_config(ROOT / "config.yaml")
     cfg = config.detection
-    threads = apply_thread_limit(cfg)
+    if args.threads is not None:
+        cv2.setNumThreads(args.threads)
+    threads = apply_thread_limit(cfg) if args.threads is None else cv2.getNumThreads()
     model = Path(cfg.model_path)
 
     net = load_model_net(str(model))

@@ -316,7 +316,14 @@ Yang sekarang dikerjakan kode untuk menutupinya:
 
 Angka sebenarnya bisa dibaca di dashboard (baris `Stream` dan `Deteksi`) atau
 `GET /state` → `metrics`: `stream_fps`, `detect_fps`, `infer_ms`,
-`catch_up_ms`, `frame_age_ms`. Cara membacanya:
+`catch_up_ms`, `frame_age_ms`. Untuk mengukur langsung di Pi tanpa menjalankan
+robot:
+
+    cd /human-tracking-robot && export PYTHONPATH=src
+    .venv/bin/python scripts/bench_detect.py
+
+Skrip itu mencetak waktu inferensi per panggilan dan saran
+`target_timeout_s`. Cara membaca metrik dashboard:
 
 - `stream_fps` jauh di bawah `camera.fps` (15) → CPU penuh: turunkan
   `camera.process_width/height` (480×360 → 320×240), atau `detection.threads`

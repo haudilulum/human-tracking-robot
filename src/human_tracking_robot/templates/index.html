@@ -34,7 +34,6 @@
   <div class="status">
     Target: <span id="target-state" class="badge off">unlocked</span><br>
     Detections: <span id="det-count">0</span><br>
-    Servo: <span id="servo">90°</span><br>
     Driver: <span id="driver">–</span>
   </div>
   <button id="btn-unlock" disabled>Unlock target</button>
@@ -92,9 +91,6 @@
       }
       $("det-count").textContent = state.detections.length;
       $("driver").textContent = state.mock ? "mock" : "gpio";
-      if (state.driver && typeof state.driver.servo_angle === "number") {
-        $("servo").textContent = state.driver.servo_angle + "°";
-      }
       $("btn-unlock").disabled = !locked;
     } catch (_) { /* keep polling */ }
   }

@@ -1,4 +1,4 @@
-"""Tes unit terisolasi untuk jalur GPIO motor tanpa menggerakkan servo."""
+"""Tes unit driver GPIO: hanya delapan pin MX1508, tanpa pin servo."""
 import sys
 import types
 import unittest
@@ -35,7 +35,7 @@ class FakeLgpio(types.ModuleType):
         self.closed += 1
 
 
-class MotorOnlyDriverTest(unittest.TestCase):
+class MotorDriverTest(unittest.TestCase):
     def setUp(self):
         self.fake = FakeLgpio()
         self._saved = sys.modules.get("lgpio")
@@ -48,44 +48,52 @@ class MotorOnlyDriverTest(unittest.TestCase):
         else:
             sys.modules["lgpio"] = self._saved
 
-    def test_motor_only_driver_does_not_claim_or_drive_servo_pin(self):
-        driver = LgpioDriver(self.config.control, self.config.hardware,
-                             self.config.servo, use_servo=False)
-        self.assertNotIn(self.config.hardware.servo_pin, self.fake.claimed)
-        self.assertFalse(any(pin == self.config.hardware.servo_pin
-                             for pin, _, _ in self.fake.pwm))
+    def _expected_pins(self):
+        hw = self.config.hardware
+        return {
+            hw.left_front_pwm_pin,
+            hw.left_front_dir_pin,
+            hw.left_rear_pwm_pin,
+            hw.left_rear_dir_pin,
+            hw.right_front_pwm_pin,
+            hw.right_front_dir_pin,
+            hw.right_rear_pwm_pin,
+            hw.right_rear_dir_pin,
+        }
 
-        driver.apply(Command(60, 60, servo_angle=170))
-        self.assertFalse(any(pin == self.config.hardware.servo_pin
-                             for pin, _, _ in self.fake.pwm))
+    def test_driver_claims_exactly_the_motor_pins(self):
+        LgpioDriver(self.config.control, self.config.hardware)
+        self.assertEqual(sorted(self.fake.claimed), sorted(self._expected_pins()))
+        self.assertEqual(len(self.fake.claimed), 8)
 
-    def test_motor_only_driver_still_drives_four_motor_channels(self):
-        driver = LgpioDriver(self.config.control, self.config.hardware,
-                             self.config.servo, use_servo=False)
+    def test_no_servo_pin_is_claimed_or_given_pwm(self):
+        # Pin 12 dulu dipakai servo; sekarang tidak boleh disentuh sama sekali.
+        driver = LgpioDriver(self.config.control, self.config.hardware)
+        self.assertNotIn(12, self.fake.claimed)
+        driver.apply(Command(60, 60))
+        self.assertFalse(any(pin == 12 for pin, _, _ in self.fake.pwm))
+
+    def test_driver_drives_four_motor_channels(self):
+        driver = LgpioDriver(self.config.control, self.config.hardware)
         driver.apply(Command(60, 60))
         pins = {pin for pin, _, _ in self.fake.pwm}
+        hw = self.config.hardware
         self.assertEqual(
             pins,
             {
-                self.config.hardware.left_front_pwm_pin,
-                self.config.hardware.left_rear_pwm_pin,
-                self.config.hardware.right_front_pwm_pin,
-                self.config.hardware.right_rear_pwm_pin,
+                hw.left_front_pwm_pin,
+                hw.left_rear_pwm_pin,
+                hw.right_front_pwm_pin,
+                hw.right_rear_pwm_pin,
             },
         )
 
-    def test_default_driver_keeps_existing_servo_behaviour(self):
-        LgpioDriver(self.config.control, self.config.hardware, self.config.servo)
-        self.assertIn(self.config.hardware.servo_pin, self.fake.claimed)
-        self.assertTrue(any(pin == self.config.hardware.servo_pin
-                            for pin, _, _ in self.fake.pwm))
-
-    def test_mock_motor_only_does_not_change_servo_angle(self):
-        driver = MockDriver(self.config.control, self.config.hardware,
-                            self.config.servo, use_servo=False)
-        driver.apply(Command(50, 50, servo_angle=170))
-        self.assertEqual(driver.state[8], self.config.servo.center_angle)
+    def test_mock_driver_state_has_no_servo_angle(self):
+        driver = MockDriver(self.config.control, self.config.hardware)
+        driver.apply(Command(50, 50))
+        self.assertEqual(len(driver.state), 8)
         self.assertEqual(driver.state[0], 50)
+        self.assertEqual(driver.state[4], 50)
 
 
 if __name__ == "__main__":

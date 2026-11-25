@@ -4,11 +4,10 @@ Jalankan langsung di Raspberry Pi, bukan layanan tracking:
     sudo .venv/bin/python -m src.human_tracking_robot.motor_test --motor forward
     sudo .venv/bin/python -m src.human_tracking_robot.motor_test --motor all
 
-PWM dan arah dikirim ke pin IN tiap kanal MX1508 lewat lgpio; servo tidak
-disentuh karena driver dibuat dengan use_servo=False, jadi SG90 tidak ikut
-bergerak. Urutan bisa diulang terus dengan --loop agar keempat roda terlihat
-maju/mundur bergantian; Ctrl+C langsung mengirim perintah berhenti. Angkat roda
-dari lantai / taruh robot di atas penyangga.
+PWM dan arah dikirim ke pin IN tiap kanal MX1508 lewat lgpio. Urutan bisa
+diulang terus dengan --loop agar keempat roda terlihat maju/mundur bergantian;
+Ctrl+C langsung mengirim perintah berhenti. Angkat roda dari lantai / taruh
+robot di atas penyangga.
 """
 from __future__ import annotations
 
@@ -131,7 +130,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                                     cfg.control.max_pwm)
 
     hw = cfg.hardware
-    print("Tes MX1508 lewat GPIO Raspberry Pi (servo tidak disentuh).")
+    print("Tes MX1508 lewat GPIO Raspberry Pi.")
     print(f"Pin PWM  : kiri-depan={hw.left_front_pwm_pin} kiri-belakang={hw.left_rear_pwm_pin} "
           f"kanan-depan={hw.right_front_pwm_pin} kanan-belakang={hw.right_rear_pwm_pin}")
     print(f"Pin arah : {hw.left_front_dir_pin}/{hw.left_rear_dir_pin}/"
@@ -154,7 +153,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             print("Tidak ada input interaktif; dibatalkan. Pakai --yes hanya bila aman.")
             return 1
 
-    driver: Driver = LgpioDriver(cfg.control, cfg.hardware, cfg.servo, use_servo=False)
+    driver: Driver = LgpioDriver(cfg.control, cfg.hardware)
     try:
         cycles = run(steps, driver, repeat=repeat)
         if repeat != 0:

@@ -10,7 +10,7 @@ class FakeDriver:
         self.stops = 0
 
     def apply(self, cmd):
-        self.applied.append((cmd.left, cmd.right, cmd.servo_angle))
+        self.applied.append((cmd.left, cmd.right))
         return cmd
 
     def stop(self):
@@ -75,7 +75,7 @@ class RunTest(unittest.TestCase):
         steps = [Step("maju", 60, 60, 0.4), Step("berhenti", 0, 0, 0.1)]
         slept = []
         run(steps, driver=driver, sleep=slept.append)
-        self.assertEqual(driver.applied, [(60, 60, None), (0, 0, None), (0, 0, None)])
+        self.assertEqual(driver.applied, [(60, 60), (0, 0), (0, 0)])
         self.assertEqual(slept, [0.4, 0.1])
         self.assertEqual(driver.stops, 1)
 
@@ -88,7 +88,7 @@ class RunTest(unittest.TestCase):
 
         with self.assertRaises(KeyboardInterrupt):
             run(steps, driver=driver, sleep=interrupted)
-        self.assertEqual(driver.applied[-1], (0, 0, None))
+        self.assertEqual(driver.applied[-1], (0, 0))
 
     def test_run_reports_progress(self):
         driver = FakeDriver()
@@ -104,7 +104,7 @@ class RunRepeatTest(unittest.TestCase):
         steps = [Step("maju", 40, 40, 0.1), Step("berhenti", 0, 0, 0.1)]
         cycles = run(steps, driver=driver, sleep=lambda _s: None, repeat=3)
         self.assertEqual(cycles, 3)
-        self.assertEqual(driver.applied.count((40, 40, None)), 3)
+        self.assertEqual(driver.applied.count((40, 40)), 3)
         self.assertEqual(driver.stops, 1)
 
     def test_loop_keeps_running_until_interrupted(self):
@@ -121,7 +121,7 @@ class RunRepeatTest(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             run(steps, driver=driver, sleep=sleep_until_interrupt, repeat=0)
         self.assertEqual(state["calls"], 4)
-        self.assertEqual(driver.applied[-1], (0, 0, None))
+        self.assertEqual(driver.applied[-1], (0, 0))
 
 
 class ForwardBackwardPatternTest(unittest.TestCase):

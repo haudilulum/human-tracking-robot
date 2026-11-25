@@ -23,7 +23,7 @@ from .web import create_app, run_control_loop
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="Human tracking robot (Raspberry Pi + webcam + MX1508 + SG90)")
+    parser = argparse.ArgumentParser(description="Human tracking robot (Raspberry Pi + webcam + 2x MX1508, tanpa servo)")
     parser.add_argument("--config", default=default_config_path(), help="Path to YAML config")
     parser.add_argument("--mock", action="store_true", help="Run without GPIO or camera hardware")
     parser.add_argument(
@@ -64,8 +64,8 @@ def main(argv=None) -> int:
     mock_driver = args.mock or args.mock_motors
     mock_camera = args.mock
     camera = CameraService(config, mock=mock_camera)
-    controller = TargetController(config.control, config.servo)
-    driver = build_driver(config.control, config.hardware, config.servo, mock=mock_driver)
+    controller = TargetController(config.control)
+    driver = build_driver(config.control, config.hardware, mock=mock_driver)
 
     stop_event = threading.Event()
 

@@ -43,22 +43,8 @@ class ControlConfig:
     proportional_distance: float
     left_invert: bool
     right_invert: bool
-    center_angle_default: int = 90
     # Ambang kemiripan penampilan (0..1) saat memilih ulang target.
     appearance_threshold: float = 0.55
-
-
-@dataclass
-class ServoConfig:
-    pin: int
-    min_angle: int
-    max_angle: int
-    center_angle: int
-    # Laju maksimum servo per pemanggilan kontrol (derajat).
-    degrees_per_frame: float
-    frequency_hz: int = 50
-    # Balik arah pan kalau putaran servo berlawanan dengan arah gambar.
-    invert: bool = False
 
 
 @dataclass
@@ -71,9 +57,7 @@ class HardwareConfig:
     right_front_dir_pin: int
     right_rear_pwm_pin: int
     right_rear_dir_pin: int
-    servo_pin: int
     pwm_frequency_hz: int
-    servo_frequency_hz: int
 
 
 @dataclass
@@ -83,7 +67,6 @@ class AppConfig:
     camera: CameraConfig
     detection: DetectionConfig
     control: ControlConfig
-    servo: ServoConfig
     hardware: HardwareConfig
 
 
@@ -147,7 +130,6 @@ def load_config(path, overlay: bool = True) -> AppConfig:
         camera=CameraConfig(**raw["camera"]),
         detection=DetectionConfig(**detection_raw),
         control=control,
-        servo=ServoConfig(**raw["servo"]),
         hardware=HardwareConfig(**raw["hardware"]),
     )
 

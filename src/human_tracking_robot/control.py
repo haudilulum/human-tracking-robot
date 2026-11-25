@@ -1,22 +1,20 @@
-"""Target lock, pan servo dan kontrol diferensial.
+"""Target lock dan kontrol diferensial.
 
 Kontroler sengaja konservatif: motor hanya diperintah saat target terkunci
-masih terlihat baru-baru ini. Selain itu keluaran motor nol dan servo pan
-kembali ke sudut tengah dengan laju terbatas.
+masih terlihat baru-baru ini. Selain itu keluaran motor nol.
 
-Servo pan mengikuti posisi horizontal target, tetapi tidak melompat: per
-pemanggilan ``command()`` sudutnya bergeser maksimum ``servo.degrees_per_frame``
-sehingga kamera tidak bergetar saat kotak deteksi sedikit bergoyang.
+Robot ini tidak memakai servo pan: arah hadap kamera tetap, jadi target yang
+bergeser ke samping hanya mengubah perintah putar (diferensial) kedua roda.
 """
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Optional, Sequence, Tuple
+from typing import Optional, Sequence
 
 from .appearance import Signature, blend_signature, signature_similarity
-from .config import ControlConfig, ServoConfig
+from .config import ControlConfig
 from .hardware import Command
 
 
@@ -39,19 +37,12 @@ def contains(detection: Detection, x: float, y: float) -> bool:
 
 
 class TargetController:
-    def __init__(self, control: ControlConfig,
-                 servo: Optional[ServoConfig] = None) -> None:
+    def __init__(self, control: ControlConfig) -> None:
         self.control = control
-        self.servo = servo
         self.locked_box: Optional[tuple[float, float, float, float]] = None
         self.last_seen_at: float = 0.0
         self.last_height: Optional[float] = None
         self.appearance: Optional[Signature] = None
-        # Sudut servo saat ini; sumber kebenaran untuk pembatasan laju.
-        self.servo_angle: int = (
-            servo.center_angle if servo is not None
-            else control.center_angle_default
-        )
 
     def lock(self, x: float, y: float, w: float, h: float,
              hist: Optional[Sequence[float]] = None) -> None:
@@ -103,43 +94,6 @@ class TargetController:
             if detection.hist is not None:
                 self.appearance = blend_signature(self.appearance, detection.hist)
 
-    def _slew_servo(self, desired: Optional[float]) -> Optional[int]:
-        """Geser sudut servo ke arah ``desired`` dengan laju terbatas.
-
-        ``degrees_per_frame`` <= 0 berarti tanpa batas laju (langsung).
-        Tanpa konfigurasi servo (mis. unit test kontrol murni) tidak ada
-        perintah sudut, supaya perilaku motor tidak berubah.
-        """
-        servo = self.servo
-        if servo is None:
-            return None
-        if desired is None:
-            desired = float(servo.center_angle)
-        step = float(getattr(servo, "degrees_per_frame", 0.0) or 0.0)
-        current = float(self.servo_angle)
-        if step > 0:
-            desired = max(current - step, min(current + step, desired))
-        desired = max(float(servo.min_angle), min(float(servo.max_angle), desired))
-        self.servo_angle = int(round(desired))
-        return self.servo_angle
-
-    def pan_target(self, dx: float) -> Optional[float]:
-        """Sudut servo yang membawa target (offset ``dx`` -0.5..0.5) ke tengah.
-
-        Offset positif (target di kanan frame) menaikkan sudut. Kalau arah
-        putaran servo terbalik terhadap gambar, set ``servo.invert: true``
-        di config alih-alih mengubah kode.
-        """
-        servo = self.servo
-        if servo is None:
-            return None
-        mid = float(servo.center_angle)
-        span = min(mid - float(servo.min_angle), float(servo.max_angle) - mid)
-        desired = mid + max(-1.0, min(1.0, dx * 2.0)) * span
-        if getattr(servo, "invert", False):
-            desired = 2.0 * mid - desired
-        return desired
-
     def fresh(self, now: Optional[float] = None) -> bool:
         now = time.monotonic() if now is None else now
         return (
@@ -149,7 +103,7 @@ class TargetController:
 
     def command(self, detections: list[Detection], frame_width: int,
                 now: Optional[float] = None) -> tuple[Command, Optional[Detection]]:
-        """Return (motor/servo command, currently-selected detection)."""
+        """Return (perintah motor, deteksi yang terpilih saat ini)."""
         now = time.monotonic() if now is None else now
         control = self.control
 
@@ -161,12 +115,11 @@ class TargetController:
             self.update(target, now)
 
         if not self.fresh(now):
-            # Target hilang: motor berhenti, kamera kembali ke tengah pelan-pelan.
-            return Command(servo_angle=self._slew_servo(None)), target
+            # Target hilang: motor berhenti.
+            return Command(), target
 
         target_cx = self.locked_box[0] + self.locked_box[2] / 2.0
         dx = (target_cx - frame_width / 2.0) / frame_width  # -0.5 .. 0.5
-        servo_angle = self._slew_servo(self.pan_target(dx))
 
         if self.last_height is not None:
             distance_error = self.last_height - control.distance_target_height_px
@@ -192,4 +145,4 @@ class TargetController:
         else:
             left = right = 0
 
-        return Command(left=left, right=right, servo_angle=servo_angle), target
+        return Command(left=left, right=right), target

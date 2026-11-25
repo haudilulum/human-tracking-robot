@@ -14,20 +14,19 @@ CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.yaml"
 
 def build_controller():
     config = load_config(CONFIG_PATH)
-    return TargetController(config.control, config.servo)
+    return TargetController(config.control)
 
 
 class ApplyCommandTest(unittest.TestCase):
     def setUp(self):
         self.control = load_config(CONFIG_PATH).control
-        self.servo = load_config(CONFIG_PATH).servo
 
     def test_zero_stops_motor(self):
-        state = apply_command(Command(), self.control, self.servo, 90)
-        self.assertEqual((0, 0, 0, 0, 0, 0, 0, 0, 90), state)
+        state = apply_command(Command(), self.control)
+        self.assertEqual((0, 0, 0, 0, 0, 0, 0, 0), state)
 
     def test_small_pwm_is_preserved(self):
-        state = apply_command(Command(left=1, right=1), self.control, self.servo, 90)
+        state = apply_command(Command(left=1, right=1), self.control)
         # Human tracking memakai duty yang diperintahkan; deadband ditentukan
         # oleh motor/driver, bukan dipaksakan oleh software.
         self.assertEqual(state[0], 1)  # left-front duty
@@ -40,7 +39,7 @@ class ApplyCommandTest(unittest.TestCase):
         self.assertEqual(state[7], 0)
 
     def test_negative_drives_backward(self):
-        state = apply_command(Command(left=-120, right=-120), self.control, self.servo, 90)
+        state = apply_command(Command(left=-120, right=-120), self.control)
         self.assertEqual(state[0], 120)
         self.assertEqual(state[1], 1)  # left-front backward
         self.assertEqual(state[2], 120)
@@ -51,22 +50,20 @@ class ApplyCommandTest(unittest.TestCase):
         self.assertEqual(state[7], 1)  # right-rear backward
 
     def test_duty_never_exceeds_max(self):
-        state = apply_command(Command(left=10_000, right=10_000), self.control, self.servo, 90)
+        state = apply_command(Command(left=10_000, right=10_000), self.control)
         self.assertEqual(state[0], self.control.max_pwm)
         self.assertEqual(state[4], self.control.max_pwm)
 
     def test_invert_flips_direction(self):
-        forward = apply_command(Command(left=120), self.control, self.servo, 90)
+        forward = apply_command(Command(left=120), self.control)
         control_inverted = load_config(CONFIG_PATH).control
         control_inverted.left_invert = True
-        inverted = apply_command(Command(left=120), control_inverted, self.servo, 90)
+        inverted = apply_command(Command(left=120), control_inverted)
         self.assertEqual(inverted[1], 1 - forward[1])
 
-    def test_servo_angle_is_clamped(self):
-        state = apply_command(Command(servo_angle=999), self.control, self.servo, 90)
-        self.assertEqual(state[8], self.servo.max_angle)
-        state = apply_command(Command(servo_angle=-50), self.control, self.servo, 90)
-        self.assertEqual(state[8], self.servo.min_angle)
+    def test_state_has_only_motor_channels(self):
+        # Tidak ada elemen sudut servo di keluaran driver.
+        self.assertEqual(len(apply_command(Command(), self.control)), 8)
 
 
 class TargetControllerTest(unittest.TestCase):
@@ -84,7 +81,6 @@ class TargetControllerTest(unittest.TestCase):
         cmd, _ = controller.command([], frame_width=640, now=10.0)
         self.assertEqual(cmd.left, 0)
         self.assertEqual(cmd.right, 0)
-        self.assertIsNotNone(cmd.servo_angle)
 
     def test_target_left_of_center_turns_left(self):
         controller = build_controller()
@@ -118,10 +114,9 @@ class TargetControllerTest(unittest.TestCase):
         self.assertEqual(cmd.left, cmd.right)
 
     def test_unlock_stops(self):
-        controller = build_controller()
-        driver = MockDriver(load_config(CONFIG_PATH).control,
-                            load_config(CONFIG_PATH).hardware,
-                            load_config(CONFIG_PATH).servo)
+        config = load_config(CONFIG_PATH)
+        controller = TargetController(config.control)
+        driver = MockDriver(config.control, config.hardware)
         controller.lock(200, 100, 80, 200)
         controller.unlock()
         driver.stop()
@@ -154,64 +149,10 @@ class TargetControllerTest(unittest.TestCase):
         self.assertEqual(frame.shape, (config.camera.process_height, config.camera.process_width, 3))
 
 
-class ServoPanTest(unittest.TestCase):
-    def test_servo_turns_toward_target_side(self):
-        controller = build_controller()
-        controller.lock(560, 100, 80, 200)  # target di kanan frame
-        cmd, _ = controller.command(
-            [Detection(560, 100, 80, 200, 1.0)],
-            frame_width=640,
-            now=controller.last_seen_at + 0.1,
-        )
-        self.assertIsNotNone(cmd.servo_angle)
-        self.assertGreater(cmd.servo_angle, controller.servo.center_angle)
-
-        left = build_controller()
-        left.lock(30, 100, 80, 200)
-        cmd_left, _ = left.command(
-            [Detection(30, 100, 80, 200, 1.0)],
-            frame_width=640,
-            now=left.last_seen_at + 0.1,
-        )
-        self.assertLess(cmd_left.servo_angle, left.servo.center_angle)
-
-    def test_servo_moves_one_step_per_command(self):
-        controller = build_controller()
-        controller.lock(600, 100, 40, 200)  # jauh di kanan -> sudut maksimum
-        step = controller.servo.degrees_per_frame
-        cmd, _ = controller.command(
-            [Detection(600, 100, 40, 200, 1.0)],
-            frame_width=640,
-            now=controller.last_seen_at + 0.1,
-        )
-        self.assertLessEqual(cmd.servo_angle, controller.servo.center_angle + step)
-
-    def test_servo_returns_to_center_after_target_lost(self):
-        controller = build_controller()
-        controller.lock(600, 100, 40, 200)
-        controller.servo_angle = controller.servo.max_angle
-        controller.last_seen_at = 0.0
-        cmd, _ = controller.command([], frame_width=640, now=10.0)
-        self.assertEqual(cmd.left, 0)
-        self.assertGreaterEqual(cmd.servo_angle, controller.servo.max_angle - controller.servo.degrees_per_frame)
-
-    def test_servo_invert_flips_direction(self):
-        config = load_config(CONFIG_PATH)
-        config.servo.invert = True
-        controller = TargetController(config.control, config.servo)
-        controller.lock(560, 100, 80, 200)
-        cmd, _ = controller.command(
-            [Detection(560, 100, 80, 200, 1.0)],
-            frame_width=640,
-            now=controller.last_seen_at + 0.1,
-        )
-        self.assertLess(cmd.servo_angle, controller.servo.center_angle)
-
-
 class MockDriverTest(unittest.TestCase):
     def test_stop_increments_counter(self):
         config = load_config(CONFIG_PATH)
-        driver = MockDriver(config.control, config.hardware, config.servo)
+        driver = MockDriver(config.control, config.hardware)
         driver.apply(Command(left=1, right=1))
         # Duty kecil tetap dipertahankan apa adanya.
         self.assertEqual(driver.state[0], 1)
@@ -220,7 +161,7 @@ class MockDriverTest(unittest.TestCase):
         self.assertEqual(driver.state[6], 1)
         driver.stop()
         self.assertEqual(driver.stops, 1)
-        self.assertEqual(driver.state, (0, 0, 0, 0, 0, 0, 0, 0, 90))
+        self.assertEqual(driver.state, (0, 0, 0, 0, 0, 0, 0, 0))
 
 
 class EntryPointTest(unittest.TestCase):
@@ -257,7 +198,15 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.hardware.right_front_dir_pin, 6)
         self.assertEqual(config.hardware.right_rear_pwm_pin, 13)
         self.assertEqual(config.hardware.right_rear_dir_pin, 19)
-        self.assertEqual(config.servo.pin, 12)
+
+    def test_no_servo_configuration(self):
+        # Robot tidak memakai servo: tidak ada kunci servo di config maupun
+        # pin servo di HardwareConfig.
+        import yaml
+
+        raw = yaml.safe_load(CONFIG_PATH.read_text())
+        self.assertNotIn("servo", raw)
+        self.assertFalse(hasattr(load_config(CONFIG_PATH).hardware, "servo_pin"))
 
 
 if __name__ == "__main__":

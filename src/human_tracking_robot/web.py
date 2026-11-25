@@ -109,7 +109,7 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
             "camera_error": camera.last_error(),
         }
         if isinstance(driver, MockDriver):
-            st = driver.state  # (lf_d, lf_b, lr_d, lr_b, rf_d, rf_b, rr_d, rr_b, angle)
+            st = driver.state  # (lf_d, lf_b, lr_d, lr_b, rf_d, rf_b, rr_d, rr_b)
             state["driver"] = {
                 "type": "mock",
                 "left_front_duty": st[0],
@@ -120,11 +120,10 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
                 "right_front_backward": st[5],
                 "right_rear_duty": st[6],
                 "right_rear_backward": st[7],
-                "servo_angle": driver.current_angle,
                 "stops": driver.stops,
             }
         else:
-            state["driver"] = {"type": "gpio", "servo_angle": driver.current_angle}
+            state["driver"] = {"type": "gpio"}
         return jsonify(state)
 
     @app.post("/emergency_stop")
@@ -167,6 +166,6 @@ def run_control_loop(camera: CameraService, controller: TargetController, driver
 
 def build_components(config, mock: bool):
     camera = CameraService(config, mock=mock)
-    controller = TargetController(config.control, config.servo)
-    driver = build_driver(config.control, config.hardware, config.servo, mock)
+    controller = TargetController(config.control)
+    driver = build_driver(config.control, config.hardware, mock)
     return camera, controller, driver

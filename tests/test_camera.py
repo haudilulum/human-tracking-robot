@@ -216,7 +216,7 @@ class FrameWatchdogTest(unittest.TestCase):
         from human_tracking_robot.web import run_control_loop
 
         config = load_config(CONFIG_PATH)
-        controller = TargetController(config.control, config.servo)
+        controller = TargetController(config.control)
         controller.lock(560, 100, 80, 200)   # target di kanan frame
         controller.last_seen_at = 0.0        # sudah lama tidak terlihat
 

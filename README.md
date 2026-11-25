@@ -1,20 +1,20 @@
 # Human Tracking Robot
 
-Robot pelacak manusia berbasis Raspberry Pi, webcam, empat motor DC lewat dua modul MX1508, dan servo SG90 untuk pan kamera.
+Robot pelacak manusia berbasis Raspberry Pi, webcam, dan empat motor DC lewat dua modul MX1508. Kamera dipasang tetap; tidak ada servo.
 
 ## Fitur
 
 - Deteksi manusia dari webcam menggunakan YOLOv8n via OpenCV DNN.
 - Klik kotak manusia pada web untuk mengunci target.
-- Servo pan mengikuti posisi horizontal target, digeser bertahap maksimum
-  `servo.degrees_per_frame` per siklus kontrol, dan kembali ke tengah saat target lepas.
+- Kamera terpasang tetap (tanpa servo pan); target yang bergeser ke samping
+  langsung diterjemahkan jadi putaran diferensial kiri/kanan.
 - Empat motor DC lewat dua modul MX1508 mengikuti target dengan kontrol
   diferensial: sisi kiri dan kanan berlawanan arah untuk berbelok, searah untuk
   maju/mundur.
 - PWM diberikan langsung ke `IN1` dan `IN3`; `IN2` dan `IN4` dipakai sebagai pasangan arah.
 - Mode aman: motor berhenti jika target hilang, kamera gagal, atau watchdog kontrol kedaluwarsa.
 - `--mock` untuk menjalankan web tanpa GPIO maupun kamera hardware (kamera sintetis).
-- `--mock-motors` untuk memakai kamera laptop/webcam nyata dengan motor dan servo tetap disimulasikan.
+- `--mock-motors` untuk memakai kamera laptop/webcam nyata dengan motor tetap disimulasikan.
 
 ## Detektor orang
 
@@ -60,16 +60,13 @@ MX1508 tidak punya pin ENA/ENB: PWM masuk langsung ke pin IN.
 | Kiri-belakang | GPIO22 / IN3 (driver kiri) | GPIO23 / IN4 |
 | Kanan-depan | GPIO5 / IN1 (driver kanan) | GPIO6 / IN2 |
 | Kanan-belakang | GPIO13 / IN3 (driver kanan) | GPIO19 / IN4 |
-| Sinyal servo pan | GPIO12 | — |
 
 Untuk arah motor yang terbalik, ubah `left_invert` atau `right_invert` di `config.yaml`.
-Arah putar servo pan tergantung cara kameranya dipasang: kalau target di kanan
-frame tetapi kamera justru berputar ke kiri, set `servo.invert: true` — jangan
-mengubah kode.
+Tidak ada pin servo di `config.yaml`; GPIO12 bebas dipakai untuk keperluan lain.
 
 **Penting:** Tiap pasangan IN (IN1/IN2 dan IN3/IN4) adalah input satu kanal; arah ditentukan mana yang HIGH, kecepatan oleh duty PWM di pin IN tersebut. Satu motor per kanal, jangan memparalelkan dua motor: batas kontinu MX1508 sekitar 1,2–1,5 A per kanal dan modul ini tidak punya pembatas arus. Tegangan motor (VM) maksimum 10 V, jadi 2S 7,4–8,4 V aman langsung, 3S wajib lewat buck. Elco 100 µF/10 V bawaan board terlalu mepet untuk 8,4 V — ganti 25 V, tambah sekring 5 A di jalur positif, dan pantau suhu IC saat pengujian awal.
 
-Gunakan suplai motor langsung dari baterai (via sekring) untuk kedua MX1508 dan buck converter 5 V terpisah untuk Raspberry Pi/servo. Pi hanya memberi sinyal 3,3 V dan ground. Satukan GND Raspberry Pi, kedua MX1508, buck converter, servo, dan negatif baterai motor. Jangan memberi daya servo dari GPIO.
+Gunakan suplai motor langsung dari baterai (via sekring) untuk kedua MX1508 dan buck converter 5 V terpisah untuk Raspberry Pi. Pi hanya memberi sinyal 3,3 V dan ground. Satukan GND Raspberry Pi, kedua MX1508, buck converter, dan negatif baterai motor.
 
 ### Mengukur beban sebelum menyusun daya
 
@@ -80,11 +77,10 @@ menentukan buck atau sekring dari spesifikasi di toko.
 |---|---|---|
 | Arus stall satu motor | tahan poros, baca arus puncak < 1 s | 1,2–1,5 A per kanal MX1508 |
 | Arus jalan empat motor | robot di lantai, ammeter seri di jalur baterai, PWM maksimum | dasar pemilihan sekring |
-| Arus servo menahan kamera | gerakkan pan penuh dengan kamera terpasang | tambahan beban rail 5 V |
 
 Aturan praktis:
 
-- Buck 5 V minimal 3 A untuk Pi 3B+ saja; pakai 5 A kalau servo ikut di rail yang sama.
+- Buck 5 V minimal 3 A untuk Pi 3B+ (tanpa servo, 3 A cukup).
 - Sekring di jalur positif baterai motor, nilainya di atas arus jalan terukur dan di bawah kemampuan kabel (5 A cukup untuk 2S dengan 4 motor kecil).
 - Elco 470–1000 µF/25 V di terminal VM tiap modul kalau kabel baterai lebih dari 20 cm. Elco 100 µF/10 V bawaan board tidak cukup untuk 8,4 V.
 - Kabel motor minimal 20 AWG; kabel sinyal ke IN cukup 24–26 AWG.
@@ -98,10 +94,9 @@ Diuji secara desain pada Pi 3B+ (4x Cortex-A53 1.4 GHz, 1 GB RAM):
 
 - Pinout 40-pin sama, jadi mapping di `config.yaml` berlaku tanpa perubahan.
 - YOLOv8n (ONNX) lebih akurat daripada HOG tetapi lebih berat di CPU. Inferensi tidak memblokir stream MJPEG; ukur FPS deteksi aktual pada Pi 3B+.
-- Pi 3B+ membutuhkan 5 V / 2.5 A; beri buck converter berkapasitas >= 3 A
-  bila servo ikut diberi daya dari jalur yang sama.
-- Jangan memberi daya Pi dari pin 5V GPIO jika buck converter drop saat
-  servo bergerak; bisa menyebabkan Pi reboot.
+- Pi 3B+ membutuhkan 5 V / 2.5 A; beri buck converter berkapasitas >= 3 A.
+- Jangan memberi daya Pi dari pin 5V GPIO; buck yang drop saat motor start
+  bisa menyebabkan Pi reboot.
 
 ## Instalasi
 
@@ -127,8 +122,8 @@ tetap dipasang sebagai cadangan, tetapi paket di dalam venv yang dipakai.
 ### Tes motor MX1508 lewat GPIO
 
 Program tes terpisah dari layanan tracking; tidak berjalan otomatis, tidak
-menyalakan systemd, dan tidak menyentuh pin servo (SG90 tetap diam). PWM dan
-arah dikirim ke pin IN driver lewat `lgpio` sesuai `config.yaml`, jadi program
+menyalakan systemd, dan hanya menggerakkan motor. PWM dan arah dikirim ke pin
+IN driver lewat `lgpio` sesuai `config.yaml`, jadi program
 ini harus dijalankan di Raspberry Pi dengan driver MX1508 tersambung — tidak
 ada mode simulasi. Jalankan dari folder repo:
 
@@ -151,8 +146,7 @@ sudo PYTHONPATH=src .venv/bin/python -m src.human_tracking_robot.motor_test \
 `maju-mundur` menggerakkan keempat roda bersamaan: maju, jeda, mundur, jeda.
 
 Pada pin bawaan: PWM kiri-depan 17, kiri-belakang 22, kanan-depan 5,
-kanan-belakang 13; pin arah 27/23/6/19; PWM motor 1 kHz. Pin servo (12) tidak
-diklaim saat tes motor.
+kanan-belakang 13; pin arah 27/23/6/19; PWM motor 1 kHz.
 
 Pilihan `--motor`: `forward`, `backward`, `maju-mundur`, `left`, `right`, `spin-left`,
 `spin-right`, atau `all`. Mulai duty rendah. Tiap gerak dibatasi durasinya, ada
@@ -245,7 +239,7 @@ python3 -m src.human_tracking_robot --mock
 ```
 
 Frame mock berisi satu orang sintetis (kotak hijau), jadi seluruh alur klik →
-lock → servo → motor bisa dicoba di laptop tanpa GPIO dan tanpa model ONNX.
+lock → perintah motor bisa dicoba di laptop tanpa GPIO dan tanpa model ONNX.
 
 Dengan kamera laptop/webcam tetapi tanpa motor dan GPIO:
 
@@ -307,7 +301,6 @@ komentar di `config.yaml`).
 - Target terlalu kecil: robot maju mendekat.
 - Target terlalu besar: robot mundur menjauh.
 - Target berada dalam toleransi tengah: robot berhenti atau bergerak lurus sesuai error jarak.
-- Servo pan selalu mengejar target selama target masih `fresh`, termasuk saat motor berhenti karena target sudah di tengah.
 - Tidak ada target yang cocok selama `target_timeout_s`: motor berhenti.
 - Kamera berhenti mengirim frame lebih lama dari `target_timeout_s`: deteksi
   dianggap kosong dan motor berhenti (watchdog frame, bukan watchdog perintah).
@@ -316,10 +309,9 @@ Kontrol motor bersifat konservatif dan bukan pengganti emergency stop fisik. Let
 
 ## Konfigurasi utama
 
-`config.yaml` berisi pin, batas PWM, parameter deteksi, servo, dan kontrol.
-Kunci servo yang penting: `center_angle` (titik tengah kamera),
-`degrees_per_frame` (laju pan maksimum per siklus kontrol), `min_angle`/`max_angle`
-(batas mekanis SG90), dan `invert` bila arah putarnya terbalik terhadap gambar.
+`config.yaml` berisi pin motor, batas PWM, parameter deteksi, dan kontrol.
+Tidak ada bagian `servo`: kamera dipasang tetap, jadi tidak ada pin, sudut,
+atau kalibrasi pan yang perlu diatur.
 
 PWM yang diperintahkan oleh kontroler dipakai apa adanya oleh driver; deadband
 motor ditentukan oleh hardware motor/driver, bukan dipaksakan oleh software.
@@ -370,7 +362,7 @@ src/human_tracking_robot/
 ├── control.py        # target lock dan kontrol diferensial
 ├── appearance.py     # histogram HSV torso untuk gating target
 ├── tracking.py       # optical flow antar-deteksi (Lucas-Kanade)
-├── hardware.py       # driver GPIO/servo dan mock
+├── hardware.py       # driver GPIO (8 pin MX1508) dan mock
 ├── web.py            # Flask API dan dashboard
 └── templates/index.html
 ```

@@ -53,15 +53,6 @@ control:
   # Turunkan (mis. 0.40) kalau target sering lepas; naikkan (0.65) kalau
   # robot malah mengunci orang lain yang bajunya mirip.
   appearance_threshold: 0.55
-servo:
-  pin: 12
-  min_angle: 25
-  max_angle: 155
-  center_angle: 90
-  # Laju maksimum servo per pemanggilan kontrol (derajat).
-  degrees_per_frame: 35
-  # true kalau arah putar servo terbalik terhadap arah gambar.
-  invert: false
 hardware:
   # Dua modul MX1508 (4 kanal, tiap motor punya kanal sendiri).
   # MX1508 tidak punya ENA/ENB: PWM masuk langsung ke pin IN.
@@ -75,6 +66,4 @@ hardware:
   right_front_dir_pin: 6    # driver kanan, IN2 (arah)
   right_rear_pwm_pin: 13    # driver kanan, IN3 (PWM)
   right_rear_dir_pin: 19    # driver kanan, IN4 (arah)
-  servo_pin: 12
   pwm_frequency_hz: 1000
-  servo_frequency_hz: 50

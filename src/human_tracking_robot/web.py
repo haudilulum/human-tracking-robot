@@ -86,11 +86,13 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
         if target is None:
             return jsonify({"ok": False, "error": "no detection under click"}), 404
         controller.lock(target.x, target.y, target.w, target.h, hist=target.hist)
+        _mark_target(camera, controller)
         return jsonify({"ok": True, "target": public(target)})
 
     @app.post("/unlock")
     def unlock():
         controller.unlock()
+        _clear_mark(camera)
         driver.stop()
         return jsonify({"ok": True})
 
@@ -103,6 +105,7 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
         state = {
             "locked": locked,
             "fresh": fresh,
+            "target": _target_state(controller, now),
             "detections": [public(d) for d in detections],
             "frame": {"width": frame_w, "height": camera_cfg.process_height},
             "mock": mock,
@@ -129,10 +132,39 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
     @app.post("/emergency_stop")
     def emergency_stop():
         controller.unlock()
+        _clear_mark(camera)
         driver.stop()
         return jsonify({"ok": True, "stopped": True})
 
     return app
+
+
+def _target_state(controller, now: float) -> Optional[dict]:
+    """Ringkasan target terkunci untuk dashboard (None bila belum lock)."""
+    box = controller.locked_box
+    if box is None:
+        return None
+    return {
+        "x": box[0],
+        "y": box[1],
+        "w": box[2],
+        "h": box[3],
+        # Berapa lama target belum terlihat; 0 berarti baru tampak.
+        "age_s": max(0.0, now - controller.last_seen_at),
+    }
+
+
+def _mark_target(camera, controller) -> None:
+    """Sinkronkan kotak target ke overlay kamera (aman untuk kamera mock)."""
+    mark = getattr(camera, "mark", None)
+    if mark is not None and controller.locked_box is not None:
+        mark(controller.locked_box)
+
+
+def _clear_mark(camera) -> None:
+    clear = getattr(camera, "clear_mark", None)
+    if clear is not None:
+        clear()
 
 
 def run_control_loop(camera: CameraService, controller: TargetController, driver,
@@ -152,6 +184,12 @@ def run_control_loop(camera: CameraService, controller: TargetController, driver
         if age is not None and age > control.target_timeout_s:
             detections = []
         cmd, _ = controller.command(detections, frame_w, now=start)
+        # Overlay: tandai target hanya selama masih dianggap terlihat, supaya
+        # kotak oranye tidak tertinggal setelah target hilang/timeout.
+        if controller.fresh(start):
+            _mark_target(camera, controller)
+        else:
+            _clear_mark(camera)
         try:
             driver.apply(cmd)
         except Exception:  # pragma: no cover - hardware path

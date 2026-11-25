@@ -1,0 +1,113 @@
+"""Tes overlay: warna/label target terkunci dan akurasi deteksi."""
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from human_tracking_robot import overlay
+from human_tracking_robot.control import Detection
+
+
+class IouTest(unittest.TestCase):
+    def test_identical_boxes_overlap_fully(self):
+        self.assertAlmostEqual(overlay.iou((10, 10, 50, 100), (10, 10, 50, 100)), 1.0)
+
+    def test_disjoint_boxes_have_zero_overlap(self):
+        self.assertEqual(overlay.iou((0, 0, 10, 10), (50, 50, 10, 10)), 0.0)
+
+
+class PickMarkedTest(unittest.TestCase):
+    def test_matches_box_by_overlap(self):
+        dets = [Detection(0, 0, 20, 40, 0.9), Detection(100, 50, 30, 60, 0.8)]
+        self.assertEqual(overlay.pick_marked(dets, (104, 54, 28, 58)), 1)
+
+    def test_returns_none_without_mark_or_detections(self):
+        dets = [Detection(0, 0, 20, 40, 0.9)]
+        self.assertIsNone(overlay.pick_marked(dets, None))
+        self.assertIsNone(overlay.pick_marked([], (0, 0, 20, 40)))
+
+    def test_unrelated_box_is_not_marked(self):
+        dets = [Detection(0, 0, 20, 40, 0.9)]
+        self.assertIsNone(overlay.pick_marked(dets, (300, 300, 20, 40)))
+
+
+class LabelTest(unittest.TestCase):
+    def test_plain_detection_shows_confidence_percent(self):
+        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 10, 0.873), False), "orang 87%")
+
+    def test_locked_target_label_is_target(self):
+        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 10, 0.5), True), "TARGET 50%")
+
+
+class DrawTest(unittest.TestCase):
+    BOX = (20, 20, 40, 60)
+
+    def _frame(self):
+        return np.zeros((100, 100, 3), dtype=np.uint8)
+
+    def _top_border(self, frame):
+        # Beberapa baris di sekitar garis atas kotak (OpenCV menggambar garis
+        # ber-thickness ke dalam, jadi jangan bergantung pada satu baris saja).
+        x = self.BOX[0] + self.BOX[2] // 2
+        return [tuple(int(v) for v in frame[y, x])
+                for y in range(self.BOX[1] - 2, self.BOX[1] + 4)]
+
+    def test_unmarked_detection_uses_green(self):
+        frame = overlay.draw(self._frame(), [Detection(*self.BOX, 0.9)])
+        self.assertIn(overlay.DETECTION_COLOR, self._top_border(frame))
+        self.assertNotIn(overlay.TARGET_COLOR, self._top_border(frame))
+
+    def test_marked_detection_uses_target_color(self):
+        frame = overlay.draw(self._frame(), [Detection(*self.BOX, 0.9)], mark_box=self.BOX)
+        self.assertIn(overlay.TARGET_COLOR, self._top_border(frame))
+
+    def test_only_one_box_is_marked(self):
+        dets = [Detection(0, 0, 20, 20, 0.9), Detection(60, 60, 20, 20, 0.8)]
+        frame = overlay.draw(self._frame(), dets, mark_box=(61, 61, 18, 18))
+        top_left = [tuple(int(v) for v in frame[y, 10]) for y in range(0, 5)]
+        top_right = [tuple(int(v) for v in frame[y, 70]) for y in range(59, 66)]
+        self.assertIn(overlay.DETECTION_COLOR, top_left)
+        self.assertIn(overlay.TARGET_COLOR, top_right)
+
+    def test_label_is_drawn_above_box(self):
+        frame = overlay.draw(self._frame(), [Detection(*self.BOX, 0.9)])
+        # Area label (di atas kotak) tidak boleh tetap hitam total.
+        label_region = frame[max(0, self.BOX[1] - 20):self.BOX[1] - 2, self.BOX[0]:self.BOX[0] + 40]
+        self.assertGreater(int(label_region.sum()), 0)
+
+
+class CameraMarkTest(unittest.TestCase):
+    def test_mark_and_clear(self):
+        from human_tracking_robot.config import load_config
+        from human_tracking_robot.camera import CameraService
+
+        cfg = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
+        camera = CameraService(cfg, mock=True)
+        self.assertIsNone(camera.marked_box())
+        camera.mark((1, 2, 3, 4))
+        self.assertEqual(camera.marked_box(), (1, 2, 3, 4))
+        camera.clear_mark()
+        self.assertIsNone(camera.marked_box())
+
+    def test_encode_uses_mark_from_camera_state(self):
+        from human_tracking_robot.config import load_config
+        from human_tracking_robot.camera import CameraService
+        import cv2
+
+        cfg = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
+        camera = CameraService(cfg, mock=True)
+        frame = np.zeros((100, 100, 3), dtype=np.uint8)
+        dets = [Detection(20, 20, 40, 60, 0.9)]
+        camera.mark((20, 20, 40, 60))
+        jpeg = camera._encode(frame, dets)
+        decoded = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
+        # JPEG lossy, jadi bandingkan kanal dominan, bukan nilai persis.
+        pixel = decoded[20, 40]
+        self.assertGreater(int(pixel[2]), int(pixel[1]))  # oranye: R > G
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

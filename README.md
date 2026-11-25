@@ -238,8 +238,9 @@ Tanpa hardware:
 python3 -m src.human_tracking_robot --mock
 ```
 
-Frame mock berisi satu orang sintetis (kotak hijau), jadi seluruh alur klik →
-lock → perintah motor bisa dicoba di laptop tanpa GPIO dan tanpa model ONNX.
+Frame mock berisi satu orang sintetis, jadi seluruh alur klik → lock → perintah
+motor bisa dicoba di laptop tanpa GPIO dan tanpa model ONNX. Setelah di-lock,
+kotak orang itu berubah oranye dan berlabel `TARGET 99%`.
 
 Dengan kamera laptop/webcam tetapi tanpa motor dan GPIO:
 
@@ -260,6 +261,12 @@ python3 -m src.human_tracking_robot --config config.yaml
 ```
 
 Buka `http://IP_RASPBERRY_PI:8000`, lalu klik kotak manusia untuk lock target. Tombol **Unlock** menghentikan motor dan melepas target.
+
+Di stream video setiap deteksi diberi label `orang <akurasi>%` — angka itu skor
+kepercayaan YOLO (0–100%). Target yang sedang dikunci digambar dengan kotak
+oranye lebih tebal, sudut tebal, dan label `TARGET <akurasi>%`, jadi kelihatan
+orang mana yang diikuti. Penanda hilang otomatis saat target tidak terlihat
+lebih dari `target_timeout_s` (motor juga berhenti).
 
 Kamera dapat dipilih:
 
@@ -363,6 +370,7 @@ src/human_tracking_robot/
 ├── appearance.py     # histogram HSV torso untuk gating target
 ├── tracking.py       # optical flow antar-deteksi (Lucas-Kanade)
 ├── hardware.py       # driver GPIO (8 pin MX1508) dan mock
+├── overlay.py        # gambar kotak + label akurasi + penanda TARGET
 ├── web.py            # Flask API dan dashboard
 └── templates/index.html
 ```

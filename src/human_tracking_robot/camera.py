@@ -22,6 +22,7 @@ from .appearance import color_signature
 from .config import AppConfig
 from .control import Detection
 from .detector import YoloV8Detector, load_model_net
+from . import overlay
 from .tracking import BoxFlowTracker
 
 
@@ -39,6 +40,9 @@ class CameraService:
         self._detect_thread: Optional[threading.Thread] = None
         self._error: Optional[str] = None
         self._last_frame_at: float = 0.0
+        # Kotak target yang sedang dikunci; diisikan oleh web/control loop
+        # supaya overlay bisa membedakan target dari orang lain.
+        self._mark_box: Optional[tuple[float, float, float, float]] = None
         self._cap = None
         self._detector: Optional[YoloV8Detector] = None
         # Hasil detektor terbaru (kotak "resmi") dan pelacak flow yang
@@ -225,12 +229,21 @@ class CameraService:
             return []
         return self._detector.detect(frame)
 
+    def mark(self, box: Optional[tuple[float, float, float, float]]) -> None:
+        """Tandai kotak target terkunci agar digambar berbeda di stream."""
+        with self._lock:
+            self._mark_box = tuple(box) if box else None
+
+    def clear_mark(self) -> None:
+        self.mark(None)
+
+    def marked_box(self) -> Optional[tuple[float, float, float, float]]:
+        with self._lock:
+            return self._mark_box
+
     def _encode(self, frame: np.ndarray, detections: List[Detection]) -> bytes:
-        annotated = frame.copy()
-        for det in detections:
-            x, y, w, h = int(det.x), int(det.y), int(det.w), int(det.h)
-            cv2.rectangle(annotated, (x, y), (x + w, y + h), (0, 255, 0), 2)
-            cv2.circle(annotated, (x + w // 2, y + h // 2), 4, (0, 0, 255), -1)
+        mark = getattr(self, "_mark_box", None)
+        annotated = overlay.draw(frame.copy(), detections, mark)
         ok, buf = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
         if not ok:
             return b""

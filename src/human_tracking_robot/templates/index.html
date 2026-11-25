@@ -36,6 +36,8 @@
     Detections: <span id="det-count">0</span><br>
     Driver: <span id="driver">–</span>
   </div>
+  <p class="hint">Kotak <strong style="color:#ff8c00">oranye</strong> + label TARGET = orang yang dikunci.
+    Angka pada label = akurasi deteksi YOLO (%).</p>
   <button id="btn-unlock" disabled>Unlock target</button>
   <button id="btn-estop" class="danger">Emergency stop</button>
   <p class="hint">Klik tubuh orang pada video untuk mengunci target. Robot akan mengikuti sampai tombol Unlock / Emergency stop ditekan.</p>
@@ -89,7 +91,11 @@
         badge.textContent = "unlocked";
         badge.className = "badge off";
       }
-      $("det-count").textContent = state.detections.length;
+      if (state.detections.length) {
+        const best = Math.max(...state.detections.map(d => d.weight || 0));
+        $("det-count").textContent = state.detections.length + " (akurasi tertinggi " +
+          Math.round(best * 100) + "%)";
+      }
       $("driver").textContent = state.mock ? "mock" : "gpio";
       $("btn-unlock").disabled = !locked;
     } catch (_) { /* keep polling */ }

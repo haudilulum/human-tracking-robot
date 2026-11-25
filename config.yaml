@@ -28,10 +28,12 @@ detection:
   model_path: models/yolov8n-416.onnx
   input_width: 416
   input_height: 416
-  # Batas thread OpenCV. Pi 3B+ punya 4 core; 3 menyisakan satu core untuk
-  # capture + encode JPEG + web, jadi video tidak "patah-patah". 0 = semua core
-  # (inferensi sedikit lebih cepat, stream lebih tersendat).
-  threads: 3
+  # Batas thread OpenCV. Diukur di Pi 3B+ (model 416): 4 thread = 1,78 s,
+  # 3 thread = 2,31 s, 2 thread = 3,22 s, 1 thread = 6,32 s. Jadi pakai semua
+  # core; capture kamera tetap jalan karena thread itu menunggu USB, bukan CPU.
+  # Turunkan ke 3 hanya kalau `stream_fps` di dashboard jatuh di bawah ~8
+  # (encode JPEG kalah rebutan CPU).
+  threads: 4
   confidence: 0.35
   min_height_px: 50
   max_targets: 10

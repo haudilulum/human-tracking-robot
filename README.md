@@ -297,10 +297,11 @@ re-ID seperti OSNet.
 ### Kenapa gerakan terasa patah-patah / delay
 
 Penyebab utamanya **waktu inferensi**, bukan resolusi layar atau FPS kamera.
-YOLOv8n di Pi 3B+ butuh ~1,75 s per frame pada input 416 (640 = 4,1 s,
-320 = 1,03 s). Artinya kotak baru terbit ~2 kali per detik, dan sebelum ada
-catch-up kotak itu juga menggambarkan orang **1,75 s yang lalu** — orang sudah
-berjalan 1–2 meter saat kotaknya muncul.
+YOLOv8n di Pi 3B+ butuh ~1,78 s per frame pada input 416 bila OpenCV memakai
+4 thread (640 = 4,1 s, 320 = 1,03 s; dengan 3 thread 416 melambat ke
+2,31 s). Artinya kotak baru terbit ~2 kali per detik, dan sebelum ada catch-up
+kotak itu juga menggambarkan orang **1,78 s yang lalu** — orang sudah berjalan
+1–2 meter saat kotaknya muncul.
 
 Yang sekarang dikerjakan kode untuk menutupinya:
 
@@ -326,8 +327,9 @@ Skrip itu mencetak waktu inferensi per panggilan dan saran
 `target_timeout_s`. Cara membaca metrik dashboard:
 
 - `stream_fps` jauh di bawah `camera.fps` (15) → CPU penuh: turunkan
-  `camera.process_width/height` (480×360 → 320×240), atau `detection.threads`
-  ke 2.
+  `camera.process_width/height` (480×360 → 320×240) atau `camera.fps` ke 10.
+  Jangan turunkan `detection.threads` di bawah 4: diukur di Pi 3B+ (416),
+  threads 4 = 1,78 s, 3 = 2,31 s, 2 = 3,22 s, 1 = 6,32 s.
 - `infer_ms` masih ~1700 dan gerakan masih terlalu tertinggal → pakai model
   320: `python3 scripts/download_model.py --imgsz 320`, ubah `model_path`
   serta `input_*` ke 320, dan `target_timeout_s` ke 1.5. Deteksi jadi ~1 FPS,

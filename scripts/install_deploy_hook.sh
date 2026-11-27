@@ -6,10 +6,16 @@
 #     PI=pi@10.40.47.20 scripts/install_deploy_hook.sh   # bila tanpa mDNS
 #
 # Hapus lagi:  rm .git/hooks/post-merge
+#
+# Penting: tanpa argumen PI, hook TIDAK menyimpan alamat apa pun. Ia memakai
+# default scripts/deploy_pi.sh (pi@raspberrypi.local), sehingga perubahan
+# alamat di masa depan cukup lewat git pull, tidak perlu memasang hook ulang.
+# Alamat IP yang ditulis mati di hook pernah membuat deploy terus gagal
+# setelah Pi mendapat IP baru dari DHCP.
 set -euo pipefail
 
-# raspberrypi.local lebih tahan reboot daripada IP DHCP.
-PI="${PI:-pi@raspberrypi.local}"
+# Kosong = ikut default deploy_pi.sh (mDNS).
+PI="${PI:-}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 
@@ -25,7 +31,9 @@ cat > "$HOOK" <<'HOOK_EOF'
 # Dipasang oleh scripts/install_deploy_hook.sh — jangan edit manual.
 repo="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 [ -n "$repo" ] || exit 0
-export PI="${PI:-__PI_TARGET__}"
+# PI hanya diisi bila saat instalasi diberi PI=...; kalau tidak, deploy_pi.sh
+# memakai default pi@raspberrypi.local.
+__PI_EXPORT__
 # BatchMode: hook tidak boleh menggantung menunggu password.
 export SSH_OPTS="${SSH_OPTS:--o ConnectTimeout=10 -o BatchMode=yes}"
 log=/tmp/deploy_pi_hook.log
@@ -37,9 +45,27 @@ if [ $status -ne 0 ]; then
 fi
 exit 0
 HOOK_EOF
-sed -i "s|__PI_TARGET__|$PI|g" "$HOOK"
+
+if [ -n "$PI" ]; then
+  # Ganti penanda dengan export PI; karakter | dipakai sebagai pemisah sed.
+  python3 - "$HOOK" "$PI" <<'PY_EOF'
+import sys
+path, target = sys.argv[1], sys.argv[2].replace("|", "\\|")
+with open(path, encoding="utf-8") as f:
+    text = f.read()
+text = text.replace("__PI_EXPORT__", f'export PI="{target}"')
+with open(path, "w", encoding="utf-8") as f:
+    f.write(text)
+PY_EOF
+else
+  sed -i '/__PI_EXPORT__/d' "$HOOK"
+fi
 chmod +x "$HOOK"
 
 echo "Hook terpasang: $HOOK"
-echo "Target Pi      : $PI:~/human-tracking-robot"
+if [ -n "$PI" ]; then
+  echo "Target Pi      : $PI (tertulis mati di hook)"
+else
+  echo "Target Pi      : default scripts/deploy_pi.sh (pi@raspberrypi.local)"
+fi
 echo "Log            : /tmp/deploy_pi_hook.log"

@@ -62,6 +62,16 @@ control:
   # Turunkan (mis. 0.40) kalau target sering lepas; naikkan (0.65) kalau
   # robot malah mengunci orang lain yang bajunya mirip.
   appearance_threshold: 0.55
+sensors:
+  # Pengaman halangan: visi hanya melihat manusia, jadi tembok/kursi/kabel
+  # tidak pernah memicu berhenti. Dengan sensor ultrasonik, jarak <=
+  # stop_distance_cm memaksa PWM 0 di luar logika kontroler.
+  enabled: false          # ubah ke true setelah sensor terpasang
+  stop_distance_cm: 25
+  hold_s: 0.4             # tetap berhenti 0,4 s setelah halangan hilang
+  trig_pins: [12]         # GPIO12 bebas (BCM), tidak dipakai motor
+  echo_pins: [16]         # ECHO 5 V -> wajib divider 1k/2k ke 3,3 V
+
 hardware:
   # Dua modul MX1508 (4 kanal, tiap motor punya kanal sendiri).
   # MX1508 tidak punya ENA/ENB: PWM masuk langsung ke pin IN.

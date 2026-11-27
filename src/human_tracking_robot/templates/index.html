@@ -36,7 +36,8 @@
     Detections: <span id="det-count">0</span><br>
     Driver: <span id="driver">–</span><br>
     Stream: <span id="fps">–</span><br>
-    Deteksi: <span id="detfps">–</span>
+    Deteksi: <span id="detfps">–</span><br>
+    Halangan: <span id="safety">–</span>
   </div>
   <p class="hint">Kotak <strong style="color:#ff8c00">oranye</strong> + label TARGET = orang yang dikunci.
     Angka pada label = akurasi deteksi YOLO (%).</p>
@@ -105,6 +106,17 @@
         ? m.detect_fps.toFixed(2) + " fps (" + Math.round(m.infer_ms) + " ms + catch-up " +
           Math.round(m.catch_up_ms) + " ms)"
         : "–";
+      const s = state.safety || {};
+      if (!s.enabled) {
+        $("safety").textContent = "nonaktif";
+      } else {
+        const dist = (s.distance_cm === null || s.distance_cm === undefined)
+          ? "?" : s.distance_cm.toFixed(0) + " cm";
+        $("safety").innerHTML = s.blocked
+          ? '<strong style="color:#ff3b30">STOP</strong> ' + dist
+          : dist + " (aman)";
+        if (s.error) $("safety").textContent += " !" + s.error;
+      }
       $("btn-unlock").disabled = !locked;
     } catch (_) { /* keep polling */ }
   }

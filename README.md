@@ -13,6 +13,7 @@ Robot pelacak manusia berbasis Raspberry Pi, webcam, dan empat motor DC lewat du
   maju/mundur.
 - PWM diberikan langsung ke `IN1` dan `IN3`; `IN2` dan `IN4` dipakai sebagai pasangan arah.
 - Mode aman: motor berhenti jika target hilang, kamera gagal, atau watchdog kontrol kedaluwarsa.
+- Pengaman halangan opsional (HC-SR04): jarak <= ambang memaksa motor berhenti, terlepas dari visi.
 - `--mock` untuk menjalankan web tanpa GPIO maupun kamera hardware (kamera sintetis).
 - `--mock-motors` untuk memakai kamera laptop/webcam nyata dengan motor tetap disimulasikan.
 
@@ -87,6 +88,77 @@ Aturan praktis:
 - 2S (7,4–8,4 V) boleh langsung ke VM. 3S (11,1–12,6 V) wajib lewat buck ke ≤ 10 V.
 - PWM motor berjalan di 1 kHz. lgpio hanya sanggup PWM software sampai sekitar 10 kHz, jadi jangan menaikkan frekuensi tanpa menguji ulang.
 - Uji satu kanal dulu dengan roda terangkat: pastikan IN dari Pi 3,3 V benar-benar membuat motor berputar sebelum memasang keempatnya.
+
+## Pengaman halangan (sensor ultrasonik)
+
+Visi hanya mendeteksi kelas `person`. Kursi, tembok, kabel, atau hewan tidak
+pernah muncul di daftar deteksi, jadi tanpa sensor tambahan robot akan menabrak
+halangan yang tidak terlihat itu. `safety.py` menambahkan satu aturan keras di
+jalur perintah motor:
+
+```
+jarak terukur <= sensors.stop_distance_cm  ->  Command(0, 0)
+```
+
+Aturan ini diterapkan setelah `controller.command()` dan sebelum
+`driver.apply()`, jadi berlaku walau target masih terkunci dan terlihat.
+
+### Wiring (HC-SR04)
+
+| HC-SR04 | Ke Raspberry Pi | Catatan |
+|---|---|---|
+| VCC | 5 V (pin 2/4) | jangan 3,3 V, sensor butuh 5 V |
+| GND | GND | ground bersama dengan MX1508 dan baterai |
+| TRIG | GPIO12 (pin 32) | 3,3 V aman, output Pi |
+| ECHO | GPIO16 (pin 36) | **wajib divider 1k/2k** — ECHO mengeluarkan 5 V |
+
+ECHO 5 V langsung ke pin Pi bisa merusak GPIO. Divider sederhana: ECHO →
+1 kΩ → GPIO16, dan GPIO16 → 2 kΩ → GND (menghasilkan ~3,3 V).
+
+Untuk cakupan lebih lebar, tambahkan sensor kedua/ketiga di pin bebas, mis.
+TRIG GPIO20/ECHO GPIO21 dan TRIG GPIO26/ECHO GPIO25, lalu tulis dua pasang pin
+di config. Semua pin TRIG diurutkan agar tidak memantulkan gema sensor lain.
+
+### Konfigurasi
+
+```yaml
+sensors:
+  enabled: true           # false = perilaku lama, tanpa sensor
+  stop_distance_cm: 25    # berhenti bila jarak <= nilai ini
+  hold_s: 0.4             # tetap berhenti 0,4 s setelah halangan hilang
+  trig_pins: [12]
+  echo_pins: [16]
+```
+
+Bila `enabled` true tetapi `trig_pins`/`echo_pins` kosong atau jumlahnya tidak
+sama, `load_config` menolak start — lebih baik gagal jelas daripada robot
+berjalan tanpa pengaman yang dikira aktif.
+
+### Menguji sensor sebelum mengaktifkan
+
+```bash
+cd ~/human-tracking-robot
+sudo -E .venv/bin/python scripts/test_distance.py --seconds 10
+```
+
+Skrip mencetak jarak tiap sensor dan menandai `STOP` bila di bawah ambang. Uji
+dengan telapak tangan di depan sensor (5–40 cm) lalu jauhkan; angka harus
+mengikuti. Sensor tidak butuh `sudo` untuk membaca, tetapi lgpio butuh akses
+`/dev/gpiochip*`; kalau gagal, jalankan dengan `sudo -E`.
+
+### Batasan yang perlu diketahui
+
+- Ultrasonik mengukur jarak, bukan jenis benda. Kain/gorden tebal dan permukaan
+  miring menyerap/memantulkan gema sehingga bisa terbaca jauh atau `None`.
+- `None` (tidak ada gema) diperlakukan sebagai "tidak menghalangi" dan dicatat
+  di `safety.error` dashboard; jangan menganggapnya sensor bekerja.
+- Satu pembacaan butuh hingga 25 ms; tiga sensor bisa memakan ~75 ms, sedikit
+  lebih lama dari `control_period_s: 0.08`. Untuk tiga sensor, longgarkan
+  `control_period_s` ke 0.1.
+- Sensor ini pengaman tambahan, bukan pengganti bumper dan sakelar fisik.
+
+Dashboard menampilkan baris **Halangan** berisi jarak terdekat dan status
+`STOP`/`aman`, dari field `safety` di `/state`.
 
 ## Target platform: Raspberry Pi 3 Model B+
 

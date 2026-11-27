@@ -20,6 +20,7 @@ from .config import default_config_path, load_config
 from .control import TargetController
 from .detector import apply_thread_limit
 from .hardware import build_driver
+from .safety import build_guard
 from .web import create_app, run_control_loop
 
 
@@ -70,6 +71,14 @@ def main(argv=None) -> int:
     camera = CameraService(config, mock=mock_camera)
     controller = TargetController(config.control)
     driver = build_driver(config.control, config.hardware, mock=mock_driver)
+    guard = build_guard(config)
+    if guard is not None:
+        log.info(
+            "Pengaman jarak aktif: stop <= %.0f cm, %d sensor",
+            guard.stop_distance_cm, guard.sensor_count,
+        )
+    else:
+        log.info("Pengaman jarak nonaktif (sensors.enabled=false)")
 
     stop_event = threading.Event()
 
@@ -92,13 +101,13 @@ def main(argv=None) -> int:
 
     control_thread = threading.Thread(
         target=run_control_loop,
-        args=(camera, controller, driver, config, stop_event),
+        args=(camera, controller, driver, config, stop_event, guard),
         name="control",
         daemon=True,
     )
     control_thread.start()
 
-    app = create_app(config, camera, controller, driver, mock=mock_driver)
+    app = create_app(config, camera, controller, driver, mock=mock_driver, guard=guard)
     log.info("Serving on http://%s:%d", config.host, config.port)
 
     # Jalankan Flask di thread daemon; thread utama menunggu stop_event.
@@ -125,6 +134,8 @@ def main(argv=None) -> int:
 
     control_thread.join(timeout=2.0)
     camera.stop()
+    if guard is not None:
+        guard.close()
     driver.close()
     log.info("Shutdown complete.")
     return 0

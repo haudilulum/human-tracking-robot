@@ -22,7 +22,7 @@ from .hardware import MockDriver, build_driver
 
 
 def create_app(config, camera: CameraService, controller: TargetController, driver,
-               mock: bool = False) -> Flask:
+               mock: bool = False, guard=None) -> Flask:
     app = Flask(
         __name__,
         template_folder=str(__import__("pathlib").Path(__file__).parent / "templates"),
@@ -109,6 +109,7 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
             "detections": [public(d) for d in detections],
             "frame": {"width": frame_w, "height": camera_cfg.process_height},
             "metrics": _metrics(camera),
+            "safety": guard.status() if guard is not None else {"enabled": False},
             "mock": mock,
             "camera_error": camera.last_error(),
         }
@@ -180,7 +181,7 @@ def _clear_mark(camera) -> None:
 
 
 def run_control_loop(camera: CameraService, controller: TargetController, driver,
-                     config, stop_event: threading.Event) -> None:
+                     config, stop_event: threading.Event, guard=None) -> None:
     """Background thread: reads detections, applies motor commands."""
     control = config.control
     frame_w = config.camera.process_width
@@ -196,6 +197,10 @@ def run_control_loop(camera: CameraService, controller: TargetController, driver
         if age is not None and age > control.target_timeout_s:
             detections = []
         cmd, _ = controller.command(detections, frame_w, now=start)
+        # Pengaman halangan: sensor jarak bisa memaksa stop walau target
+        # terlihat, karena visi tidak mengenali tembok/kursi/kabel.
+        if guard is not None:
+            cmd = guard.apply(cmd, now=start)
         # Overlay: tandai target hanya selama masih dianggap terlihat, supaya
         # kotak oranye tidak tertinggal setelah target hilang/timeout.
         if controller.fresh(start):

@@ -1,5 +1,5 @@
-from dataclasses import dataclass
-from typing import List
+from dataclasses import dataclass, field
+from typing import List, Tuple
 
 import yaml
 
@@ -67,6 +67,24 @@ class HardwareConfig:
 
 
 @dataclass
+class SensorConfig:
+    """Pengaman halangan berbasis sensor jarak (HC-SR04).
+
+    Visi hanya mendeteksi manusia, jadi tembok/kursi/kabel tidak pernah
+    menjadi alasan berhenti. Bila sensor mengukur jarak <= stop_distance_cm,
+    perintah motor dipaksa nol — aturan ini tidak bisa dilanggar kontroler.
+    """
+
+    enabled: bool = False
+    stop_distance_cm: float = 25.0
+    # Motor tetap berhenti selama hold_s setelah halangan terakhir terlihat,
+    # supaya sensor berderit sesaat tidak membuat robot menyentak.
+    hold_s: float = 0.4
+    trig_pins: Tuple[int, ...] = ()
+    echo_pins: Tuple[int, ...] = ()
+
+
+@dataclass
 class AppConfig:
     host: str
     port: int
@@ -74,6 +92,7 @@ class AppConfig:
     detection: DetectionConfig
     control: ControlConfig
     hardware: HardwareConfig
+    sensors: SensorConfig = field(default_factory=SensorConfig)
 
 
 def _deep_merge(base: dict, override: dict) -> dict:
@@ -130,6 +149,18 @@ def load_config(path, overlay: bool = True) -> AppConfig:
         if not (0 <= value <= control.max_pwm):
             raise ValueError(f"{name} must be within 0..max_pwm")
 
+    sensors_raw = dict(raw.get("sensors") or {})
+    sensors_raw["trig_pins"] = tuple(sensors_raw.get("trig_pins") or ())
+    sensors_raw["echo_pins"] = tuple(sensors_raw.get("echo_pins") or ())
+    sensors = SensorConfig(**sensors_raw)
+    if sensors.enabled:
+        if not sensors.trig_pins or len(sensors.trig_pins) != len(sensors.echo_pins):
+            raise ValueError(
+                "sensors.enabled but trig_pins/echo_pins are empty or mismatched"
+            )
+        if sensors.stop_distance_cm <= 0:
+            raise ValueError("sensors.stop_distance_cm must be > 0")
+
     return AppConfig(
         host=str(raw["server"]["host"]),
         port=int(raw["server"]["port"]),
@@ -137,6 +168,7 @@ def load_config(path, overlay: bool = True) -> AppConfig:
         detection=DetectionConfig(**detection_raw),
         control=control,
         hardware=HardwareConfig(**raw["hardware"]),
+        sensors=sensors,
     )
 
 

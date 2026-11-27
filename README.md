@@ -230,23 +230,29 @@ kodenya.
 ## Mengirim pembaruan ke Pi (`scripts/deploy_pi.sh`)
 
 Pi tidak perlu akses GitHub. Tarik commit di laptop, lalu salin isi repo.
-Default target `pi@10.40.47.20:~/human-tracking-robot`:
+Default target **`pi@raspberrypi.local:~/human-tracking-robot`** — nama mDNS,
+dipilih karena IP DHCP Pi berubah setelah reboot dan membuat deploy gagal
+`status 255`.
 
 ```bash
 # di laptop, dari folder repo
 scripts/deploy_pi.sh
-# IP/user lain, atau lokasi repo lain di Pi
-PI=pi@192.168.1.20 scripts/deploy_pi.sh
+# jaringan tanpa mDNS/avahi, atau hostname lain
+PI=pi@10.40.47.20 scripts/deploy_pi.sh
 PI=pi@pi.local DEST=/home/pi/human-tracking-robot scripts/deploy_pi.sh
 # hanya mengirim, tanpa git pull (dipakai hook)
 scripts/deploy_pi.sh --no-pull
 ```
 
+Sebelum rsync, skrip mengetes `ssh $PI true`. Kalau tidak tersambung, keluar
+dengan `status 3` dan pesan yang menyebut cara memakai IP langsung — bukan
+kegagalan rsync yang membingungkan.
+
 Pasang sekali agar setiap `git pull` di laptop langsung menyalin ke Pi:
 
 ```bash
-scripts/install_deploy_hook.sh      # menulis .git/hooks/post-merge
-PI=pi@192.168.1.20 scripts/install_deploy_hook.sh   # kalau IP Pi berubah
+scripts/install_deploy_hook.sh      # menulis .git/hooks/post-merge (target mDNS)
+PI=pi@192.168.1.20 scripts/install_deploy_hook.sh   # target IP tetap
 rm .git/hooks/post-merge            # untuk mematikan lagi
 ```
 
@@ -257,8 +263,8 @@ menggagalkan pull. Raspberry Pi memakai autentikasi kunci, jadi sekali saja:
 ```bash
 # kalau ssh-copy-id menjawab "No identities found", laptop belum punya kunci:
 ssh-keygen -t ed25519 -C "laptop" -N ""
-ssh-copy-id pi@10.40.47.20
-ssh pi@10.40.47.20 true && echo "kunci OK"
+ssh-copy-id pi@raspberrypi.local
+ssh pi@raspberrypi.local true && echo "kunci OK"
 ```
 
 Tanpa kunci, hook hanya mencatat kegagalan autentikasi (status 255) di log dan

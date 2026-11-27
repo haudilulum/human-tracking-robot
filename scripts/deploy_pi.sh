@@ -4,10 +4,12 @@
 # Jalankan DI LAPTOP, dari folder repo:
 #     scripts/deploy_pi.sh              # git pull lalu kirim
 #     scripts/deploy_pi.sh --no-pull    # hanya kirim (dipakai hook post-merge)
-#     PI=pi@10.40.47.20 scripts/deploy_pi.sh
+#     PI=pi@10.40.47.20 scripts/deploy_pi.sh   # kalau mDNS tidak jalan
 #     DEST=/home/pi/human-tracking-robot scripts/deploy_pi.sh
 #
-# Default target: pi@10.40.47.20:~/human-tracking-robot
+# Default target: pi@raspberrypi.local:~/human-tracking-robot
+# Nama .local dipakai karena IP DHCP Pi sering berubah setelah reboot; ganti
+# dengan PI=pi@<ip> bila jaringan tidak punya mDNS/avahi.
 # Yang tidak dikirim/terhapus di Pi: .git, .venv, config.local.yaml, *.csv,
 # *.log. Model ONNX di models/ ikut tersalin (sekali ~13 MB; sesudahnya rsync
 # hanya mengirim bila file berubah), karena model tidak ada di git dan tanpa
@@ -22,7 +24,7 @@ for arg in "$@"; do
   esac
 done
 
-PI="${PI:-pi@10.40.47.20}"
+PI="${PI:-pi@raspberrypi.local}"
 DEST="${DEST:-~/human-tracking-robot}"
 SSH_OPTS="${SSH_OPTS:--o ConnectTimeout=10}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,6 +37,19 @@ if [ "$PULL" = 1 ]; then
   git pull --ff-only
 fi
 echo "== HEAD: $(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
+
+# Cek koneksi dulu: tanpa ini rsync gagal dengan pesan ssh yang membingungkan
+# dan hook hanya melaporkan "status 255".
+echo "== cek ssh ke $PI"
+if ! ssh $SSH_OPTS "$PI" true 2>/dev/null; then
+  echo "!! tidak bisa ssh ke $PI" >&2
+  echo "   Default sekarang memakai mDNS (raspberrypi.local)." >&2
+  echo "   Kalau nama itu tidak resolve, pakai IP langsung:" >&2
+  echo "     (jalankan hostname -I di Pi untuk melihat IP-nya)" >&2
+  echo "     PI=pi@<ip-pi> scripts/deploy_pi.sh" >&2
+  echo "   Cek cepat: ping -c1 raspberrypi.local; ssh pi@raspberrypi.local true" >&2
+  exit 3
+fi
 
 EXCLUDES=(
   --exclude ".git"

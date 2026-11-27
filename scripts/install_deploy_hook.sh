@@ -3,12 +3,13 @@
 # menyalin repo ke Pi lewat scripts/deploy_pi.sh --no-pull.
 #
 #     scripts/install_deploy_hook.sh
-#     PI=pi@10.40.47.20 scripts/install_deploy_hook.sh
+#     PI=pi@10.40.47.20 scripts/install_deploy_hook.sh   # bila tanpa mDNS
 #
 # Hapus lagi:  rm .git/hooks/post-merge
 set -euo pipefail
 
-PI="${PI:-pi@10.40.47.20}"
+# raspberrypi.local lebih tahan reboot daripada IP DHCP.
+PI="${PI:-pi@raspberrypi.local}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 

@@ -50,6 +50,33 @@ python3 scripts/download_model.py          # menulis models/yolov8n.onnx (640)
 # set model_path: models/yolov8n.onnx, input_width/height: 640
 ```
 
+### Pindah ukuran model (320 / 416 / 640)
+
+`model_path`, `input_*`, dan `target_timeout_s` harus berubah bersamaan —
+input yang tidak cocok dengan ukuran export membuat deteksi selalu kosong
+tanpa pesan error. `scripts/use_imgsz.py` menulis ketiganya ke
+`config.local.yaml` (aman dari rsync) dan menolak jalan kalau modelnya belum ada.
+
+| Ukuran | Pi 3B+ (4 thread) | Deteksi/detik | `target_timeout_s` |
+|---|---|---|---|
+| 320 | ~1,03 s | ~1 | 1.5 |
+| 416 | ~1,78 s | ~0,55 | 2.5 |
+| 640 | ~4,1 s | ~0,24 | 6.0 |
+
+320 dua kali lebih cepat, tapi orang yang jauh (lebih dari ~4 m) lebih sering
+terlewat.
+
+```bash
+# di laptop: export sekali (butuh ultralytics), lalu kirim
+python3 scripts/download_model.py --imgsz 320
+scripts/deploy_pi.sh                      # models/*.onnx ikut tersalin
+
+# di Pi
+.venv/bin/python scripts/use_imgsz.py 320     # pindah ke 320
+.venv/bin/python scripts/use_imgsz.py --show  # cek setelan efektif
+.venv/bin/python scripts/use_imgsz.py --reset # balik ke default repo (416)
+```
+
 ## Wiring BCM (dua modul MX1508, 4 motor)
 
 Dengan dua modul, tiap motor punya kanal sendiri — tidak ada motor paralel.

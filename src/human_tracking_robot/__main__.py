@@ -73,9 +73,11 @@ def main(argv=None) -> int:
     driver = build_driver(config.control, config.hardware, mock=mock_driver)
     guard = build_guard(config)
     if guard is not None:
+        guard.start()
         log.info(
-            "Pengaman jarak aktif: stop <= %.0f cm, %d sensor",
-            guard.stop_distance_cm, guard.sensor_count,
+            "Pengaman jarak aktif: %d sensor, ambang %s cm",
+            guard.sensor_count,
+            ", ".join(f"{guard.label(i)}={t:.0f}" for i, t in enumerate(guard.thresholds)),
         )
     else:
         log.info("Pengaman jarak nonaktif (sensors.enabled=false)")

@@ -1,6 +1,8 @@
 """Unit tests untuk modul pengaman jarak (DistanceGuard)."""
 
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -84,11 +86,148 @@ class TestDistanceGuard(unittest.TestCase):
         self.assertEqual(st["sensors"], 1)
 
 
+class TestThreeSensors(unittest.TestCase):
+    """Tiga sensor kiri/tengah/kanan dengan ambang per sensor."""
+
+    def make(self, kiri, tengah, kanan, **kwargs):
+        sensors = [_FakeSensor(kiri), _FakeSensor(tengah), _FakeSensor(kanan)]
+        guard = DistanceGuard(sensors, stop_distance_cm=25.0,
+                              stop_distances_cm=[18, 25, 18],
+                              inter_read_s=0, **kwargs)
+        return guard, sensors
+
+    def test_side_threshold_smaller_than_center(self):
+        # 22 cm di samping masih di atas ambang samping (18) -> jalan terus.
+        guard, _ = self.make(22.0, 80.0, 22.0)
+        out = guard.apply(Command(100, 100), now=1.0)
+        self.assertEqual((out.left, out.right), (100, 100))
+        # 22 cm di tengah sudah di bawah ambang tengah (25) -> stop.
+        guard, _ = self.make(80.0, 22.0, 80.0)
+        out = guard.apply(Command(100, 100), now=1.0)
+        self.assertEqual((out.left, out.right), (0, 0))
+        self.assertEqual(guard.triggered_by, "tengah")
+
+    def test_reports_which_sensor_triggered(self):
+        guard, _ = self.make(80.0, 90.0, 12.0)
+        guard.apply(Command(100, 100), now=1.0)
+        st = guard.status(now=1.0)
+        self.assertTrue(st["blocked"])
+        self.assertEqual(st["triggered_by"], "kanan")
+        self.assertEqual(st["order"], ["kiri", "tengah", "kanan"])
+        self.assertEqual(st["distances"], {"kiri": 80.0, "tengah": 90.0, "kanan": 12.0})
+        self.assertEqual(st["thresholds_cm"], {"kiri": 18.0, "tengah": 25.0, "kanan": 18.0})
+
+    def test_reverse_allowed_but_turn_blocked(self):
+        guard, _ = self.make(80.0, 10.0, 80.0)
+        back = guard.apply(Command(-90, -90), now=1.0)
+        self.assertEqual((back.left, back.right), (-90, -90))
+        spin = guard.apply(Command(-85, 85), now=1.0)
+        self.assertEqual((spin.left, spin.right), (0, 0))
+
+    def test_reverse_can_be_blocked_too(self):
+        guard, _ = self.make(80.0, 10.0, 80.0, allow_reverse=False)
+        back = guard.apply(Command(-90, -90), now=1.0)
+        self.assertEqual((back.left, back.right), (0, 0))
+
+    def test_threshold_count_must_match_sensors(self):
+        with self.assertRaises(ValueError):
+            DistanceGuard([_FakeSensor(50.0)] * 3, 25.0, stop_distances_cm=[18, 25])
+
+    def test_sensor_exception_reported_not_fatal(self):
+        class Broken:
+            def read_cm(self):
+                raise OSError("gpio busy")
+
+        guard = DistanceGuard([_FakeSensor(80.0), Broken(), _FakeSensor(80.0)],
+                              25.0, inter_read_s=0)
+        out = guard.apply(Command(100, 100), now=1.0)
+        self.assertEqual((out.left, out.right), (100, 100))
+        self.assertIn("tengah", guard.status(now=1.0)["error"])
+
+    def test_stale_readings_force_stop(self):
+        # Thread "jalan" tapi tidak pernah memperbarui -> data basi -> stop.
+        guard, _ = self.make(80.0, 80.0, 80.0)
+        guard.poll(now=1.0)
+        # Tanpa poll baru: masih segar 0,2 s kemudian, basi setelah >0,5 s.
+        self.assertFalse(guard.stale(now=1.2))
+        self.assertTrue(guard.stale(now=2.0))
+        self.assertTrue(guard.status(now=2.0)["stale"])
+
+    def test_apply_with_thread_uses_cache_and_stops_when_stale(self):
+        # Thread pembaca macet: apply tidak boleh membaca sendiri dan harus stop
+        # begitu data basi.
+        guard, sensors = self.make(80.0, 80.0, 80.0)
+        guard.poll(now=1.0)
+        guard._thread = threading.Thread(target=lambda: None)
+        try:
+            sensors[1].value = 5.0  # tidak terbaca karena apply tidak poll
+            out = guard.apply(Command(100, 100), now=1.2)
+            self.assertEqual((out.left, out.right), (100, 100))
+            out = guard.apply(Command(100, 100), now=2.0)
+            self.assertEqual((out.left, out.right), (0, 0))
+        finally:
+            guard._thread = None
+
+    def test_background_thread_updates_readings(self):
+        guard, sensors = self.make(80.0, 80.0, 80.0)
+        guard.start()
+        try:
+            deadline = time.monotonic() + 1.0
+            sensors[1].value = 10.0
+            while time.monotonic() < deadline and guard.triggered_by != "tengah":
+                time.sleep(0.01)
+            self.assertEqual(guard.triggered_by, "tengah")
+            out = guard.apply(Command(100, 100))
+            self.assertEqual((out.left, out.right), (0, 0))
+        finally:
+            guard.close()
+        self.assertTrue(all(s.closed for s in sensors))
+
+
 class TestSensorConfig(unittest.TestCase):
     def test_tracked_config_keeps_guard_disabled(self):
         # Default repo harus aman di board tanpa sensor terpasang.
         config = load_config(CONFIG_PATH)
         self.assertFalse(config.sensors.enabled)
+
+    def test_tracked_config_describes_three_sensors(self):
+        sensors = load_config(CONFIG_PATH).sensors
+        self.assertEqual(sensors.labels, ("kiri", "tengah", "kanan"))
+        self.assertEqual(len(sensors.trig_pins), 3)
+        self.assertEqual(len(sensors.echo_pins), 3)
+        self.assertEqual(len(sensors.stop_distances_cm), 3)
+
+    def _load_with(self, sensors_block):
+        base = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+        base["sensors"] = sensors_block
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "config.yaml"
+        path.write_text(yaml.safe_dump(base), encoding="utf-8")
+        return load_config(path)
+
+    def test_tracked_three_sensor_block_is_valid_when_enabled(self):
+        base = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+        block = dict(base["sensors"], enabled=True)
+        sensors = self._load_with(block).sensors
+        self.assertEqual(sensors.trig_pins, (12, 20, 26))
+        self.assertEqual(sensors.echo_pins, (16, 21, 25))
+
+    def test_rejects_pin_used_by_motor(self):
+        with self.assertRaises(ValueError) as ctx:
+            self._load_with({"enabled": True, "trig_pins": [17, 20, 26],
+                             "echo_pins": [16, 21, 25]})
+        self.assertIn("17", str(ctx.exception))
+
+    def test_rejects_duplicate_pins(self):
+        with self.assertRaises(ValueError):
+            self._load_with({"enabled": True, "trig_pins": [12, 20, 26],
+                             "echo_pins": [16, 21, 12]})
+
+    def test_rejects_threshold_count_mismatch(self):
+        with self.assertRaises(ValueError):
+            self._load_with({"enabled": True, "trig_pins": [12, 20, 26],
+                             "echo_pins": [16, 21, 25], "stop_distances_cm": [18, 25]})
 
     def test_enabled_requires_matching_pins(self):
         base = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))

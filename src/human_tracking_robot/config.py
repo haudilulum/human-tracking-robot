@@ -76,12 +76,22 @@ class SensorConfig:
     """
 
     enabled: bool = False
+    # Ambang umum; dipakai semua sensor bila stop_distances_cm kosong.
     stop_distance_cm: float = 25.0
     # Motor tetap berhenti selama hold_s setelah halangan terakhir terlihat,
     # supaya sensor berderit sesaat tidak membuat robot menyentak.
     hold_s: float = 0.4
+    # Urutan pin = urutan sensor (default kiri, tengah, kanan).
     trig_pins: Tuple[int, ...] = ()
     echo_pins: Tuple[int, ...] = ()
+    labels: Tuple[str, ...] = ("kiri", "tengah", "kanan")
+    # Ambang per sensor (cm), sepanjang jumlah sensor. Kosong = semua pakai
+    # stop_distance_cm.
+    stop_distances_cm: Tuple[float, ...] = ()
+    # Jeda antar sensor supaya gema satu sensor tidak tertangkap sensor lain.
+    inter_read_s: float = 0.01
+    # Sensor menghadap depan: mundur lurus menjauhi halangan tetap diizinkan.
+    allow_reverse: bool = True
 
 
 @dataclass
@@ -150,16 +160,16 @@ def load_config(path, overlay: bool = True) -> AppConfig:
             raise ValueError(f"{name} must be within 0..max_pwm")
 
     sensors_raw = dict(raw.get("sensors") or {})
-    sensors_raw["trig_pins"] = tuple(sensors_raw.get("trig_pins") or ())
-    sensors_raw["echo_pins"] = tuple(sensors_raw.get("echo_pins") or ())
+    for key in ("trig_pins", "echo_pins"):
+        sensors_raw[key] = tuple(int(v) for v in (sensors_raw.get(key) or ()))
+    if "labels" in sensors_raw:
+        sensors_raw["labels"] = tuple(str(v) for v in (sensors_raw["labels"] or ()))
+    sensors_raw["stop_distances_cm"] = tuple(
+        float(v) for v in (sensors_raw.get("stop_distances_cm") or ())
+    )
     sensors = SensorConfig(**sensors_raw)
     if sensors.enabled:
-        if not sensors.trig_pins or len(sensors.trig_pins) != len(sensors.echo_pins):
-            raise ValueError(
-                "sensors.enabled but trig_pins/echo_pins are empty or mismatched"
-            )
-        if sensors.stop_distance_cm <= 0:
-            raise ValueError("sensors.stop_distance_cm must be > 0")
+        _validate_sensors(sensors, HardwareConfig(**raw["hardware"]))
 
     return AppConfig(
         host=str(raw["server"]["host"]),
@@ -170,6 +180,33 @@ def load_config(path, overlay: bool = True) -> AppConfig:
         hardware=HardwareConfig(**raw["hardware"]),
         sensors=sensors,
     )
+
+
+def _validate_sensors(sensors: SensorConfig, hardware: HardwareConfig) -> None:
+    """Tolak start bila pengaman dinyalakan tapi wiring di config tidak masuk akal.
+
+    Lebih baik gagal jelas di awal daripada robot berjalan dengan pengaman
+    yang dikira aktif.
+    """
+    count = len(sensors.trig_pins)
+    if not count or count != len(sensors.echo_pins):
+        raise ValueError("sensors.enabled but trig_pins/echo_pins are empty or mismatched")
+    if sensors.stop_distance_cm <= 0:
+        raise ValueError("sensors.stop_distance_cm must be > 0")
+    if sensors.stop_distances_cm:
+        if len(sensors.stop_distances_cm) != count:
+            raise ValueError("sensors.stop_distances_cm must have one value per sensor")
+        if any(v <= 0 for v in sensors.stop_distances_cm):
+            raise ValueError("sensors.stop_distances_cm values must be > 0")
+    pins = list(sensors.trig_pins) + list(sensors.echo_pins)
+    if len(set(pins)) != len(pins):
+        raise ValueError("sensors: every TRIG/ECHO pin must be unique")
+    motor_pins = {value for value in vars(hardware).values()
+                  if isinstance(value, int) and not isinstance(value, bool)}
+    motor_pins.discard(hardware.pwm_frequency_hz)
+    clash = sorted(set(pins) & motor_pins)
+    if clash:
+        raise ValueError(f"sensors: pins {clash} are already used by the motor driver")
 
 
 def default_config_path() -> str:

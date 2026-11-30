@@ -66,11 +66,20 @@ sensors:
   # Pengaman halangan: visi hanya melihat manusia, jadi tembok/kursi/kabel
   # tidak pernah memicu berhenti. Dengan sensor ultrasonik, jarak <=
   # stop_distance_cm memaksa PWM 0 di luar logika kontroler.
-  enabled: false          # ubah ke true setelah sensor terpasang
+  # Tiga HC-SR04 menghadap depan: kiri, tengah, kanan (urutan pin = urutan
+  # labels). Pin BCM bebas, tidak bentrok dengan motor (17/27/22/23/5/6/13/19).
+  # Setiap ECHO keluar 5 V -> wajib divider 1k/2k ke 3,3 V.
+  enabled: false          # ubah ke true setelah ketiga sensor terpasang + dites
+  labels: [kiri, tengah, kanan]
+  trig_pins: [12, 20, 26]
+  echo_pins: [16, 21, 25]
   stop_distance_cm: 25
+  # Ambang per sensor. Samping lebih kecil supaya robot masih bisa lewat
+  # pintu/lorong tanpa berhenti terus. Hapus baris ini = semua 25 cm.
+  stop_distances_cm: [18, 25, 18]
   hold_s: 0.4             # tetap berhenti 0,4 s setelah halangan hilang
-  trig_pins: [12]         # GPIO12 bebas (BCM), tidak dipakai motor
-  echo_pins: [16]         # ECHO 5 V -> wajib divider 1k/2k ke 3,3 V
+  inter_read_s: 0.01      # jeda antar sensor, cegah gema silang
+  allow_reverse: true     # mundur lurus menjauhi halangan tetap boleh
 
 hardware:
   # Dua modul MX1508 (4 kanal, tiap motor punya kanal sendiri).

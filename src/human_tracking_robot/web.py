@@ -12,24 +12,26 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 from typing import Optional
 
 from flask import Flask, Response, jsonify, render_template, request
 
 from .camera import CameraService
 from .control import TargetController, box_action, distance_band
-from .hardware import MockDriver, build_driver
+from .hardware import MockDriver
 
 
 def create_app(config, camera: CameraService, controller: TargetController, driver,
                mock: bool = False, guard=None) -> Flask:
     app = Flask(
         __name__,
-        template_folder=str(__import__("pathlib").Path(__file__).parent / "templates"),
+        template_folder=str(Path(__file__).parent / "templates"),
     )
-    app.config["JSON_SORT_KEYS"] = False
+    # Catatan: Flask 3 mengabaikan JSON_SORT_KEYS dan selalu mengurutkan key
+    # JSON secara alfabet. Karena itu urutan fisik sensor dikirim eksplisit
+    # lewat field "order" di /state, bukan mengandalkan urutan key.
 
-    control = config.control
     camera_cfg = config.camera
     frame_w = camera_cfg.process_width
 
@@ -229,9 +231,3 @@ def run_control_loop(camera: CameraService, controller: TargetController, driver
             stop_event.wait(period - elapsed)
     driver.stop()
 
-
-def build_components(config, mock: bool):
-    camera = CameraService(config, mock=mock)
-    controller = TargetController(config.control)
-    driver = build_driver(config.control, config.hardware, mock)
-    return camera, controller, driver

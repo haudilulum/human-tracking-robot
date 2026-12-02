@@ -30,8 +30,8 @@ def box_action(box_h: float, box_cx: float, frame_width: float,
                control: ControlConfig) -> str:
     """Keputusan gerak dari bounding box: BELOK / MAJU / MUNDUR / BERHENTI.
 
-    Dipakai kontroler dan overlay sekaligus, supaya label di kotak selalu
-    sama dengan perintah yang benar-benar dikirim ke motor.
+    Dipakai kontroler dan dashboard (baris "Kotak target") sekaligus, supaya
+    aksi yang tampil selalu sama dengan perintah yang dikirim ke motor.
     """
     dx = (box_cx - frame_width / 2.0) / frame_width if frame_width else 0.0
     if abs(dx) > control.center_tolerance:

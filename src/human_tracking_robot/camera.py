@@ -354,12 +354,6 @@ class CameraService:
         box = (x, y, 80, h - 10 - y)
         return Detection(*box, 0.99, color_signature(frame, box))
 
-    def _detect(self, frame: np.ndarray) -> List[Detection]:
-        """Deteksi sinkron; dipakai tes dan pemakaian satu frame."""
-        if self._detector is None:
-            return []
-        return self._detector.detect(frame)
-
     def mark(self, box: Optional[tuple[float, float, float, float]]) -> None:
         """Tandai kotak target terkunci agar digambar berbeda di stream."""
         with self._lock:
@@ -391,9 +385,6 @@ class CameraService:
         if not last:
             return None
         return (time.monotonic() if now is None else now) - last
-
-    def is_detector_busy(self) -> bool:
-        return self._pending_frame is None
 
     def snapshot(self) -> tuple[Optional[bytes], List[Detection]]:
         with self._lock:

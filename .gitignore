@@ -7,3 +7,4 @@ models/*.part
 config.local.yaml
 .pytest_cache/
 .mypy_cache/
+*.log

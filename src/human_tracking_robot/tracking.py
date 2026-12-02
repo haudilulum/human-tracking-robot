@@ -180,11 +180,6 @@ class BoxFlowTracker:
         """Gray skala kerja untuk frame terakhir (dipakai ring catch-up)."""
         return self._prev_gray
 
-    def invalidate(self) -> None:
-        self._boxes = []
-        self._points = []
-        self._prev_gray = None
-
     @staticmethod
     def _clamp_box(box: Detection, width: int, height: int) -> Detection:
         w = min(float(box.w), float(width))

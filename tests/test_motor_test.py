@@ -1,6 +1,5 @@
 import unittest
 
-from human_tracking_robot.hardware import Command
 from human_tracking_robot.motor_test import Step, build_steps, run
 
 

@@ -90,10 +90,15 @@ class CameraCatchUpSwitchTest(unittest.TestCase):
 class StateMetricsTest(unittest.TestCase):
     def test_state_exposes_metrics(self):
         from human_tracking_robot.config import load_config
-        from human_tracking_robot.web import build_components, create_app
+        from human_tracking_robot.camera import CameraService
+        from human_tracking_robot.control import TargetController
+        from human_tracking_robot.hardware import build_driver
+        from human_tracking_robot.web import create_app
 
         cfg = load_config(ROOT / "config.yaml")
-        camera, controller, driver = build_components(cfg, mock=True)
+        camera = CameraService(cfg, mock=True)
+        controller = TargetController(cfg.control)
+        driver = build_driver(cfg.control, cfg.hardware, mock=True)
         client = create_app(cfg, camera, controller, driver).test_client()
         state = client.get("/state").get_json()
         self.assertIn("metrics", state)

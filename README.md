@@ -90,7 +90,7 @@ MX1508 tidak punya pin ENA/ENB: PWM masuk langsung ke pin IN.
 | Kanan-belakang | GPIO13 / IN3 (driver kanan) | GPIO19 / IN4 |
 
 Untuk arah motor yang terbalik, ubah `left_invert` atau `right_invert` di `config.yaml`.
-Tidak ada pin servo di `config.yaml`; GPIO12 bebas dipakai untuk keperluan lain.
+Tidak ada pin servo di `config.yaml`. GPIO12 sekarang dipakai TRIG sensor ultrasonik kiri (lihat bagian pengaman halangan).
 
 **Penting:** Tiap pasangan IN (IN1/IN2 dan IN3/IN4) adalah input satu kanal; arah ditentukan mana yang HIGH, kecepatan oleh duty PWM di pin IN tersebut. Satu motor per kanal, jangan memparalelkan dua motor: batas kontinu MX1508 sekitar 1,2–1,5 A per kanal dan modul ini tidak punya pembatas arus. Tegangan motor (VM) maksimum 10 V, jadi 2S 7,4–8,4 V aman langsung, 3S wajib lewat buck. Elco 100 µF/10 V bawaan board terlalu mepet untuk 8,4 V — ganti 25 V, tambah sekring 5 A di jalur positif, dan pantau suhu IC saat pengujian awal.
 
@@ -408,7 +408,7 @@ akan gagal di tahap `patchOpenEXR`.
 Tanpa hardware:
 
 ```bash
-python3 -m src.human_tracking_robot --mock
+.venv/bin/python -m src.human_tracking_robot --mock
 ```
 
 Frame mock berisi satu orang sintetis, jadi seluruh alur klik → lock → perintah
@@ -418,19 +418,19 @@ kotak orang itu berubah oranye dan berlabel `TARGET 0.99`.
 Dengan kamera laptop/webcam tetapi tanpa motor dan GPIO:
 
 ```bash
-python3 -m src.human_tracking_robot --mock-motors
+.venv/bin/python -m src.human_tracking_robot --mock-motors
 ```
 
 Jika kamera laptop bukan indeks `0`:
 
 ```bash
-python3 -m src.human_tracking_robot --mock-motors --camera 1
+.venv/bin/python -m src.human_tracking_robot --mock-motors --camera 1
 ```
 
 Dengan Raspberry Pi dan webcam USB:
 
 ```bash
-python3 -m src.human_tracking_robot --config config.yaml
+.venv/bin/python -m src.human_tracking_robot --config config.yaml
 ```
 
 Buka `http://IP_RASPBERRY_PI:8000`, lalu klik kotak manusia untuk lock target. Tombol **Unlock** menghentikan motor dan melepas target.
@@ -462,7 +462,7 @@ di baris ini, lalu isi `distance_target_height_px` dengan angka itu.
 Kamera dapat dipilih:
 
 ```bash
-python3 -m src.human_tracking_robot --camera 0 --config config.yaml
+.venv/bin/python -m src.human_tracking_robot --camera 0 --config config.yaml
 ```
 
 ## Pelacakan target
@@ -579,7 +579,7 @@ control:
 `load_config()` membaca `config.yaml` lalu menimpanya dengan `config.local.yaml` bila ada. Hanya kunci yang ditulis di overlay yang berubah; sisanya tetap mengikuti versi yang di-track, sehingga opsi baru dari repo otomatis ikut terpakai. File ini masuk `.gitignore`, jadi tidak pernah ikut ter-commit atau tertimpa sinkronisasi, dan perintah jalan tetap sama:
 
 ```bash
-python3 -m src.human_tracking_robot --config config.yaml
+.venv/bin/python -m src.human_tracking_robot --config config.yaml
 ```
 
 Untuk melihat nilai efektif setelah overlay:

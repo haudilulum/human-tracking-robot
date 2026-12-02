@@ -1,7 +1,8 @@
 """Menggambar kotak deteksi dan penanda target terkunci pada frame.
 
-Label di kotak hanya memuat **confidence score** YOLO: ``orang 87%``. Target
-yang dikunci berwarna oranye, bersudut tebal, dan berlabel ``TARGET 91%``.
+Label di kotak hanya memuat **confidence score** YOLO dalam skala 0–1 seperti
+keluaran model: ``orang 0.87``. Target yang dikunci berwarna oranye, bersudut
+tebal, dan berlabel ``TARGET 0.91``.
 
 Ukuran bounding box (tinggi px), rentang berhenti, dan aksi robot TIDAK
 digambar di kotak — angka itu ada di dashboard (baris "Kotak target"), supaya
@@ -58,14 +59,18 @@ def pick_marked(detections: Sequence, mark_box: Optional[Sequence[float]],
 
 
 def label_for(det, marked: bool) -> str:
-    """Label kotak: hanya confidence YOLO, mis. ``orang 87%`` / ``TARGET 91%``.
+    """Label kotak: confidence score mentah 0–1, mis. ``orang 0.87``.
+
+    Skala 0–1 dipakai apa adanya seperti keluaran YOLO (dan seperti ambang
+    ``detection.confidence`` di config), bukan persen, supaya mudah dibanding
+    langsung dengan ambang itu.
 
     Tinggi kotak dan aksi robot sengaja tidak dimasukkan ke sini; keduanya
     hanya untuk target dan ditampilkan di dashboard.
     """
     confidence = float(getattr(det, "weight", 0.0) or 0.0)
-    percent = max(0, min(100, round(confidence * 100)))
-    return f"{'TARGET' if marked else 'orang'} {percent}%"
+    confidence = max(0.0, min(1.0, confidence))
+    return f"{'TARGET' if marked else 'orang'} {confidence:.2f}"
 
 
 def _draw_label(frame: np.ndarray, text: str, x: int, y: int) -> None:

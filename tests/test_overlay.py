@@ -35,12 +35,21 @@ class PickMarkedTest(unittest.TestCase):
 
 
 class LabelTest(unittest.TestCase):
-    def test_plain_detection_shows_confidence_only(self):
-        # Di kotak hanya confidence; ukuran kotak ada di dashboard.
-        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 230.4, 0.873), False), "orang 87%")
+    def test_plain_detection_shows_confidence_score(self):
+        # Di kotak hanya confidence score 0–1; ukuran kotak ada di dashboard.
+        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 230.4, 0.873), False), "orang 0.87")
 
     def test_locked_target_label_is_target_confidence(self):
-        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 220, 0.5), True), "TARGET 50%")
+        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 220, 0.5), True), "TARGET 0.50")
+
+    def test_confidence_is_not_percent(self):
+        text = overlay.label_for(Detection(0, 0, 10, 220, 0.91), False)
+        self.assertNotIn("%", text)
+        self.assertIn("0.91", text)
+
+    def test_confidence_clamped_to_unit_range(self):
+        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 20, 1.4), False), "orang 1.00")
+        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 20, -0.2), False), "orang 0.00")
 
     def test_label_has_no_box_size_or_action(self):
         text = overlay.label_for(Detection(0, 0, 10, 220, 0.91), True)

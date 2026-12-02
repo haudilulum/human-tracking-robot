@@ -17,7 +17,7 @@ from typing import Optional
 from flask import Flask, Response, jsonify, render_template, request
 
 from .camera import CameraService
-from .control import TargetController
+from .control import TargetController, box_action, distance_band
 from .hardware import MockDriver, build_driver
 
 
@@ -105,7 +105,7 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
         state = {
             "locked": locked,
             "fresh": fresh,
-            "target": _target_state(controller, now),
+            "target": _target_state(controller, now, frame_w),
             "detections": [public(d) for d in detections],
             "frame": {"width": frame_w, "height": camera_cfg.process_height},
             "metrics": _metrics(camera),
@@ -152,12 +152,16 @@ def _metrics(camera) -> dict:
         return {}
 
 
-def _target_state(controller, now: float) -> Optional[dict]:
-    """Ringkasan target terkunci untuk dashboard (None bila belum lock)."""
+def _target_state(controller, now: float, frame_width: Optional[float] = None) -> Optional[dict]:
+    """Ringkasan target terkunci untuk dashboard (None bila belum lock).
+
+    ``stop_band_px`` = rentang tinggi bounding box tempat robot berhenti
+    maju/mundur; ``action`` = keputusan dari kotak yang sama dengan kontroler.
+    """
     box = controller.locked_box
     if box is None:
         return None
-    return {
+    state = {
         "x": box[0],
         "y": box[1],
         "w": box[2],
@@ -165,6 +169,13 @@ def _target_state(controller, now: float) -> Optional[dict]:
         # Berapa lama target belum terlihat; 0 berarti baru tampak.
         "age_s": max(0.0, now - controller.last_seen_at),
     }
+    control = getattr(controller, "control", None)
+    if control is not None:
+        low, high = distance_band(control)
+        state["stop_band_px"] = [low, high]
+        if frame_width:
+            state["action"] = box_action(box[3], box[0] + box[2] / 2.0, frame_width, control)
+    return state
 
 
 def _mark_target(camera, controller) -> None:

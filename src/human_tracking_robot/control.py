@@ -18,6 +18,32 @@ from .config import ControlConfig
 from .hardware import Command
 
 
+def distance_band(control: ControlConfig) -> tuple[float, float]:
+    """Rentang tinggi bounding box (px) tempat robot berhenti maju/mundur."""
+    return (
+        control.distance_target_height_px - control.distance_tolerance_px,
+        control.distance_target_height_px + control.distance_tolerance_px,
+    )
+
+
+def box_action(box_h: float, box_cx: float, frame_width: float,
+               control: ControlConfig) -> str:
+    """Keputusan gerak dari bounding box: BELOK / MAJU / MUNDUR / BERHENTI.
+
+    Dipakai kontroler dan overlay sekaligus, supaya label di kotak selalu
+    sama dengan perintah yang benar-benar dikirim ke motor.
+    """
+    dx = (box_cx - frame_width / 2.0) / frame_width if frame_width else 0.0
+    if abs(dx) > control.center_tolerance:
+        return "BELOK"
+    low, high = distance_band(control)
+    if box_h > high:
+        return "MUNDUR"
+    if box_h < low:
+        return "MAJU"
+    return "BERHENTI"
+
+
 @dataclass
 class Detection:
     x: float
@@ -126,7 +152,13 @@ class TargetController:
         else:
             distance_error = 0.0
 
-        if abs(dx) > control.center_tolerance:
+        # Aksi dihitung lewat box_action supaya label overlay dan perintah
+        # motor tidak bisa berbeda; cabang di bawah hanya menghitung besarnya.
+        action = box_action(self.last_height if self.last_height is not None
+                            else control.distance_target_height_px,
+                            target_cx, frame_width, control)
+
+        if action == "BELOK":
             direction = -1.0 if dx < 0 else 1.0
             magnitude = control.turn_pwm + int(abs(dx) * control.proportional_turn)
             magnitude = min(magnitude, control.max_pwm)
@@ -134,14 +166,11 @@ class TargetController:
                 left, right = -magnitude, magnitude
             else:
                 left, right = magnitude, -magnitude
-        elif abs(distance_error) > control.distance_tolerance_px:
+        elif action in ("MAJU", "MUNDUR"):
             magnitude = int(abs(distance_error) * control.proportional_distance)
             magnitude = min(magnitude, control.max_pwm)
-            if distance_error > 0:
-                # target taller than desired -> robot is too close -> back off
-                left = right = -magnitude
-            else:
-                left = right = magnitude
+            # MUNDUR = kotak lebih tinggi dari rentang berhenti (terlalu dekat).
+            left = right = -magnitude if action == "MUNDUR" else magnitude
         else:
             left = right = 0
 

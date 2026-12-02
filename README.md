@@ -413,7 +413,7 @@ python3 -m src.human_tracking_robot --mock
 
 Frame mock berisi satu orang sintetis, jadi seluruh alur klik → lock → perintah
 motor bisa dicoba di laptop tanpa GPIO dan tanpa model ONNX. Setelah di-lock,
-kotak orang itu berubah oranye dan berlabel `TARGET 99%`.
+kotak orang itu berubah oranye dan berlabel mis. `TARGET 228px BERHENTI`.
 
 Dengan kamera laptop/webcam tetapi tanpa motor dan GPIO:
 
@@ -435,11 +435,21 @@ python3 -m src.human_tracking_robot --config config.yaml
 
 Buka `http://IP_RASPBERRY_PI:8000`, lalu klik kotak manusia untuk lock target. Tombol **Unlock** menghentikan motor dan melepas target.
 
-Di stream video setiap deteksi diberi label `orang <akurasi>%` — angka itu skor
-kepercayaan YOLO (0–100%). Target yang sedang dikunci digambar dengan kotak
-oranye lebih tebal, sudut tebal, dan label `TARGET <akurasi>%`, jadi kelihatan
-orang mana yang diikuti. Penanda hilang otomatis saat target tidak terlihat
-lebih dari `target_timeout_s` (motor juga berhenti).
+Di stream video setiap deteksi diberi label **tinggi bounding box dalam piksel**,
+mis. `orang 130px`. Tinggi kotak inilah yang dipakai robot untuk menilai jarak
+(kotak makin tinggi = orang makin dekat), jadi angka itu yang ditampilkan,
+bukan skor kepercayaan YOLO. Target yang sedang dikunci digambar dengan kotak
+oranye lebih tebal, sudut tebal, dan labelnya memuat keputusan gerak, mis.
+`TARGET 228px BERHENTI` / `MAJU` / `MUNDUR` / `BELOK`. Aksi itu dihitung dari
+kotak yang sama dengan perintah motor (`control.box_action`), jadi label selalu
+sama dengan yang dikirim ke driver. Rentang berhenti = `distance_target_height_px`
+± `distance_tolerance_px` (default 185–255 px). Penanda hilang otomatis saat
+target tidak terlihat lebih dari `target_timeout_s` (motor juga berhenti).
+
+Dashboard juga menampilkan baris **Kotak target** berisi tinggi kotak sekarang,
+rentang berhenti, dan aksi — berguna untuk menyetel `distance_target_height_px`
+tanpa menebak. Skor kepercayaan YOLO tetap ada di `/state` (`weight`) kalau
+diperlukan, hanya tidak lagi digambar di kotak.
 
 Kamera dapat dipilih:
 
@@ -590,7 +600,7 @@ src/human_tracking_robot/
 ├── appearance.py     # histogram HSV torso untuk gating target
 ├── tracking.py       # optical flow antar-deteksi (Lucas-Kanade)
 ├── hardware.py       # driver GPIO (8 pin MX1508) dan mock
-├── overlay.py        # gambar kotak + label akurasi + penanda TARGET
+├── overlay.py        # gambar kotak + label tinggi px + aksi + penanda TARGET
 ├── web.py            # Flask API dan dashboard
 └── templates/index.html
 ```

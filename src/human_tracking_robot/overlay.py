@@ -1,9 +1,11 @@
 """Menggambar kotak deteksi dan penanda target terkunci pada frame.
 
-Kotak biasa berwarna hijau dengan label ``orang <akurasi>%`` (skor
-kepercayaan YOLO). Target yang sedang dikunci berwarna oranye, garisnya lebih
-tebal, diberi sudut tebal, dan label ``TARGET <akurasi>%`` supaya jelas mana
-orang yang diikuti robot.
+Label kotak menampilkan **tinggi bounding box (px)**, karena angka inilah
+yang dipakai robot untuk menilai jarak: ``orang 230px``. Target yang dikunci
+berwarna oranye, bersudut tebal, dan labelnya memuat keputusan gerak, mis.
+``TARGET 230px BERHENTI`` (rentang berhenti = distance_target_height_px ±
+distance_tolerance_px). Akurasi YOLO tidak dipakai untuk jarak, jadi tidak
+ditampilkan di kotak.
 
 Fungsi di sini murni gambar (tanpa state), jadi mudah diuji tanpa kamera.
 """
@@ -55,10 +57,13 @@ def pick_marked(detections: Sequence, mark_box: Optional[Sequence[float]],
     return best_index
 
 
-def label_for(det, marked: bool) -> str:
-    confidence = float(getattr(det, "weight", 0.0) or 0.0)
-    percent = max(0, min(100, round(confidence * 100)))
-    return f"{'TARGET' if marked else 'orang'} {percent}%"
+def label_for(det, marked: bool, action: Optional[str] = None) -> str:
+    """Label kotak: tinggi bounding box (px), plus aksi robot untuk target."""
+    height = max(0, int(round(float(det.h))))
+    text = f"{'TARGET' if marked else 'orang'} {height}px"
+    if marked and action:
+        text += f" {action}"
+    return text
 
 
 def _draw_label(frame: np.ndarray, text: str, x: int, y: int) -> None:
@@ -75,8 +80,15 @@ def _draw_label(frame: np.ndarray, text: str, x: int, y: int) -> None:
 
 
 def draw(frame: np.ndarray, detections: Sequence,
-         mark_box: Optional[Sequence[float]] = None) -> np.ndarray:
-    """Gambar semua deteksi; target terkunci ditandai oranye + label TARGET."""
+         mark_box: Optional[Sequence[float]] = None,
+         control=None) -> np.ndarray:
+    """Gambar semua deteksi; target terkunci ditandai oranye + label TARGET.
+
+    Bila ``control`` diberikan, label target ikut memuat aksi robot
+    (BELOK/MAJU/MUNDUR/BERHENTI) yang dihitung dari bounding box yang sama.
+    """
+    from .control import box_action  # impor lokal: hindari siklus impor
+
     marked_index = pick_marked(detections, mark_box)
     h, w = frame.shape[:2]
     for index, det in enumerate(detections):
@@ -101,5 +113,8 @@ def draw(frame: np.ndarray, detections: Sequence,
                          (corner_x + dx * arm, corner_y), color, 4)
                 cv2.line(frame, (corner_x, corner_y),
                          (corner_x, corner_y + dy * arm), color, 4)
-        _draw_label(frame, label_for(det, marked), x, y)
+        action = None
+        if marked and control is not None:
+            action = box_action(det.h, det.x + det.w / 2.0, w, control)
+        _draw_label(frame, label_for(det, marked, action), x, y)
     return frame

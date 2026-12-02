@@ -35,11 +35,64 @@ class PickMarkedTest(unittest.TestCase):
 
 
 class LabelTest(unittest.TestCase):
-    def test_plain_detection_shows_confidence_percent(self):
-        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 10, 0.873), False), "orang 87%")
+    def test_plain_detection_shows_box_height(self):
+        # Label = tinggi bounding box (px), bukan akurasi YOLO.
+        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 230.4, 0.873), False), "orang 230px")
 
-    def test_locked_target_label_is_target(self):
-        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 10, 0.5), True), "TARGET 50%")
+    def test_locked_target_label_includes_action(self):
+        det = Detection(0, 0, 10, 220, 0.5)
+        self.assertEqual(overlay.label_for(det, True), "TARGET 220px")
+        self.assertEqual(overlay.label_for(det, True, "BERHENTI"), "TARGET 220px BERHENTI")
+
+    def test_action_only_on_target(self):
+        det = Detection(0, 0, 10, 220, 0.5)
+        self.assertEqual(overlay.label_for(det, False, "MAJU"), "orang 220px")
+
+
+class BoxActionTest(unittest.TestCase):
+    """Keputusan gerak dari bounding box (sama dengan yang dipakai kontroler)."""
+
+    def setUp(self):
+        from human_tracking_robot.config import load_config
+        from pathlib import Path
+        self.control = load_config(Path(__file__).resolve().parents[1] / "config.yaml").control
+        # config repo: target 220 px, toleransi 35 -> berhenti 185..255 px
+        self.W = 480.0
+        self.CX = self.W / 2
+
+    def action(self, h, cx=None):
+        from human_tracking_robot.control import box_action
+        return box_action(h, self.CX if cx is None else cx, self.W, self.control)
+
+    def test_band_matches_config(self):
+        from human_tracking_robot.control import distance_band
+        self.assertEqual(distance_band(self.control), (185, 255))
+
+    def test_decisions_by_height(self):
+        self.assertEqual(self.action(150), "MAJU")
+        self.assertEqual(self.action(185), "BERHENTI")
+        self.assertEqual(self.action(220), "BERHENTI")
+        self.assertEqual(self.action(255), "BERHENTI")
+        self.assertEqual(self.action(300), "MUNDUR")
+
+    def test_off_center_turns_first(self):
+        self.assertEqual(self.action(220, cx=self.CX + 0.3 * self.W), "BELOK")
+
+    def test_overlay_label_matches_controller_command(self):
+        # Label BERHENTI harus berarti motor benar-benar nol, dst.
+        from human_tracking_robot.control import TargetController
+        for h, expected in ((150, "MAJU"), (220, "BERHENTI"), (300, "MUNDUR")):
+            ctrl = TargetController(self.control)
+            det = Detection(self.CX - 40, 20, 80, h, 0.9)
+            ctrl.lock(det.x, det.y, det.w, det.h)
+            cmd, _ = ctrl.command([det], int(self.W))
+            self.assertEqual(self.action(h), expected)
+            if expected == "BERHENTI":
+                self.assertEqual((cmd.left, cmd.right), (0, 0))
+            elif expected == "MAJU":
+                self.assertTrue(cmd.left > 0 and cmd.right > 0)
+            else:
+                self.assertTrue(cmd.left < 0 and cmd.right < 0)
 
 
 class DrawTest(unittest.TestCase):

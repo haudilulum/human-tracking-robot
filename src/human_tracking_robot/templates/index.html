@@ -41,8 +41,8 @@
     Halangan: <span id="safety">–</span>
   </div>
   <p class="hint">Kotak <strong style="color:#ff8c00">oranye</strong> + label TARGET = orang yang dikunci.
-    Angka pada label = tinggi bounding box (px), dasar penilaian jarak:
-    lebih tinggi dari rentang berhenti = mundur, lebih pendek = maju.</p>
+    Angka pada label = confidence YOLO (%), seberapa yakin itu orang — bukan jarak.
+    Jarak dinilai dari tinggi kotak target, lihat baris "Kotak target".</p>
   <button id="btn-unlock" disabled>Unlock target</button>
   <button id="btn-estop" class="danger">Emergency stop</button>
   <p class="hint">Klik tubuh orang pada video untuk mengunci target. Robot akan mengikuti sampai tombol Unlock / Emergency stop ditekan.</p>

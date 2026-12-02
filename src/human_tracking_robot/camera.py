@@ -374,8 +374,7 @@ class CameraService:
 
     def _encode(self, frame: np.ndarray, detections: List[Detection]) -> bytes:
         mark = getattr(self, "_mark_box", None)
-        annotated = overlay.draw(frame.copy(), detections, mark,
-                                 control=getattr(self.config, "control", None))
+        annotated = overlay.draw(frame.copy(), detections, mark)
         ok, buf = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
         if not ok:
             return b""

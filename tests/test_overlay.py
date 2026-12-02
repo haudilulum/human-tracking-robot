@@ -35,18 +35,18 @@ class PickMarkedTest(unittest.TestCase):
 
 
 class LabelTest(unittest.TestCase):
-    def test_plain_detection_shows_box_height(self):
-        # Label = tinggi bounding box (px), bukan akurasi YOLO.
-        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 230.4, 0.873), False), "orang 230px")
+    def test_plain_detection_shows_confidence_only(self):
+        # Di kotak hanya confidence; ukuran kotak ada di dashboard.
+        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 230.4, 0.873), False), "orang 87%")
 
-    def test_locked_target_label_includes_action(self):
-        det = Detection(0, 0, 10, 220, 0.5)
-        self.assertEqual(overlay.label_for(det, True), "TARGET 220px")
-        self.assertEqual(overlay.label_for(det, True, "BERHENTI"), "TARGET 220px BERHENTI")
+    def test_locked_target_label_is_target_confidence(self):
+        self.assertEqual(overlay.label_for(Detection(0, 0, 10, 220, 0.5), True), "TARGET 50%")
 
-    def test_action_only_on_target(self):
-        det = Detection(0, 0, 10, 220, 0.5)
-        self.assertEqual(overlay.label_for(det, False, "MAJU"), "orang 220px")
+    def test_label_has_no_box_size_or_action(self):
+        text = overlay.label_for(Detection(0, 0, 10, 220, 0.91), True)
+        self.assertNotIn("px", text)
+        for action in ("MAJU", "MUNDUR", "BERHENTI", "BELOK"):
+            self.assertNotIn(action, text)
 
 
 class BoxActionTest(unittest.TestCase):

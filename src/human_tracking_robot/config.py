@@ -158,6 +158,17 @@ def load_config(path, overlay: bool = True) -> AppConfig:
     ):
         if not (0 <= value <= control.max_pwm):
             raise ValueError(f"{name} must be within 0..max_pwm")
+    # Tinggi kotak tidak bisa melebihi tinggi frame kerja. Kalau batas atas
+    # rentang berhenti >= process_height, kondisi "terlalu dekat -> mundur"
+    # mustahil tercapai: robot terus mendekat dan tidak pernah mundur.
+    process_height = int(raw["camera"]["process_height"])
+    band_high = control.distance_target_height_px + control.distance_tolerance_px
+    if band_high >= process_height:
+        raise ValueError(
+            "distance_target_height_px + distance_tolerance_px "
+            f"({band_high}) harus < camera.process_height ({process_height}); "
+            "kalau tidak, robot tidak akan pernah mundur"
+        )
 
     sensors_raw = dict(raw.get("sensors") or {})
     for key in ("trig_pins", "echo_pins"):

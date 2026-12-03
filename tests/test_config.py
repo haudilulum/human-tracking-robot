@@ -64,5 +64,33 @@ class ConfigOverlayTest(unittest.TestCase):
         self.assertEqual(plain.detection.input_width, 416)
 
 
+class DistanceBandTest(unittest.TestCase):
+    """Rentang berhenti harus muat di frame, kalau tidak robot tak bisa mundur."""
+
+    def _write(self, tmp, target, tol):
+        raw = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+        raw["control"]["distance_target_height_px"] = target
+        raw["control"]["distance_tolerance_px"] = tol
+        path = Path(tmp) / "config.yaml"
+        path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+        return path
+
+    def test_repo_setting_is_closest_reasonable(self):
+        control = load_config(CONFIG_PATH, overlay=False).control
+        self.assertEqual(control.distance_target_height_px, 300)
+        self.assertEqual(control.distance_tolerance_px, 25)
+
+    def test_band_reaching_frame_height_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError) as ctx:
+                load_config(self._write(tmp, 350, 35), overlay=False)
+            self.assertIn("tidak akan pernah mundur", str(ctx.exception))
+
+    def test_band_just_below_frame_height_is_allowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = load_config(self._write(tmp, 330, 29), overlay=False)
+            self.assertEqual(cfg.control.distance_target_height_px, 330)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -48,8 +48,13 @@ control:
   target_timeout_s: 2.5
   control_period_s: 0.08
   center_tolerance: 0.10
-  distance_target_height_px: 220
-  distance_tolerance_px: 35
+  # Jarak dinilai dari TINGGI bounding box target di frame kerja
+  # (process_height = 360 px), bukan di input model 320/416.
+  # Berhenti bila tinggi kotak di 275..325 px (300 ± 25) = orang cukup dekat
+  # tapi kepala+kaki masih masuk frame. Kotak > 325 px -> mundur, < 275 -> maju.
+  # target + toleransi wajib < process_height, kalau tidak robot tak bisa mundur.
+  distance_target_height_px: 300
+  distance_tolerance_px: 25
   forward_pwm: 105
   reverse_pwm: 90
   turn_pwm: 85

@@ -447,7 +447,7 @@ Penanda hilang otomatis saat target tidak terlihat lebih dari
 
 Ukuran bounding box **hanya untuk target** dan ditampilkan di dashboard, bukan
 di kotak — baris **Kotak target**, mis.
-`228 px (berhenti 185–255 px) → BERHENTI`:
+`300 px (berhenti 275–325 px) → BERHENTI`:
 
 - tinggi kotak target sekarang (dasar penilaian jarak: makin tinggi = makin dekat);
 - rentang berhenti = `distance_target_height_px` ± `distance_tolerance_px`;

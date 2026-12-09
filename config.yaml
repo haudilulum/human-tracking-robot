@@ -74,7 +74,12 @@ sensors:
   # Tiga HC-SR04 menghadap depan: kiri, tengah, kanan (urutan pin = urutan
   # labels). Pin BCM bebas, tidak bentrok dengan motor (17/27/22/23/5/6/13/19).
   # Setiap ECHO keluar 5 V -> wajib divider 1k/2k ke 3,3 V.
-  enabled: false          # ubah ke true setelah ketiga sensor terpasang + dites
+  # Ketiga sensor sudah terpasang + dites, jadi pengaman AKTIF secara default.
+  # Kalau robot dijalankan tanpa sensor (mis. di laptop), matikan lewat
+  # config.local.yaml:
+  #   sensors:
+  #     enabled: false
+  enabled: true
   labels: [kiri, tengah, kanan]
   trig_pins: [12, 20, 26]
   echo_pins: [16, 21, 25]

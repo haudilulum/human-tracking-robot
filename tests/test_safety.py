@@ -185,10 +185,10 @@ class TestThreeSensors(unittest.TestCase):
 
 
 class TestSensorConfig(unittest.TestCase):
-    def test_tracked_config_keeps_guard_disabled(self):
-        # Default repo harus aman di board tanpa sensor terpasang.
+    def test_tracked_config_enables_guard(self):
+        # Sensor sudah terpasang + dites di Pi; pengaman aktif secara default.
         config = load_config(CONFIG_PATH)
-        self.assertFalse(config.sensors.enabled)
+        self.assertTrue(config.sensors.enabled)
 
     def test_tracked_config_describes_three_sensors(self):
         sensors = load_config(CONFIG_PATH).sensors

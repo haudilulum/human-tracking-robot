@@ -255,5 +255,99 @@ class TestSensorConfig(unittest.TestCase):
             self.assertEqual(config.sensors.stop_distance_cm, 20.0)
 
 
+
+class TestAvoidance(unittest.TestCase):
+    """Setelah hold_s, robot menghindar (belok sisi bebas), bukan diam terus."""
+
+    def make(self, kiri, tengah, kanan, **kwargs):
+        sensors = [_FakeSensor(kiri), _FakeSensor(tengah), _FakeSensor(kanan)]
+        kwargs.setdefault("hold_s", 0.2)
+        kwargs.setdefault("avoid_pwm", 70)
+        guard = DistanceGuard(sensors, stop_distance_cm=25.0,
+                              stop_distances_cm=[18, 25, 18],
+                              inter_read_s=0, **kwargs)
+        return guard, sensors
+
+    def test_stop_first_then_avoid_toward_free_side(self):
+        guard, _ = self.make(80.0, 15.0, 70.0)
+        # Halangan di tengah: berhenti dulu selama hold_s.
+        out = guard.apply(Command(100, 100), now=1.0)
+        self.assertEqual((out.left, out.right), (0, 0))
+        self.assertFalse(guard.avoiding())
+        # Setelah hold lewat: belok ke kiri (sisi lebih bebas) ->
+        # motor kiri mundur, kanan maju (belok di tempat).
+        out = guard.apply(Command(100, 100), now=1.3)
+        self.assertEqual((out.left, out.right), (-70, 70))
+        self.assertTrue(guard.avoiding())
+
+    def test_turns_right_when_right_is_freer(self):
+        guard, _ = self.make(10.0, 15.0, 80.0)
+        guard.apply(Command(100, 100), now=1.0)
+        out = guard.apply(Command(100, 100), now=1.3)
+        self.assertEqual((out.left, out.right), (70, -70))
+
+    def test_avoid_persists_until_front_clear(self):
+        # Halangan tengah bergeser ke 30 cm: di atas ambang (25) tapi di bawah
+        # ambang + margin (35) -> tetap menghindar, jangan langsung maju lagi.
+        guard, sensors = self.make(80.0, 15.0, 70.0)
+        guard.apply(Command(100, 100), now=1.0)
+        guard.apply(Command(100, 100), now=1.3)
+        sensors[1].value = 30.0
+        out = guard.apply(Command(100, 100), now=1.6)
+        self.assertEqual((out.left, out.right), (-70, 70))
+        # Tengah 40 cm > 35 -> jalur depan bersih -> kontrol normal lagi.
+        sensors[1].value = 40.0
+        out = guard.apply(Command(100, 100), now=1.8)
+        self.assertEqual((out.left, out.right), (100, 100))
+        self.assertFalse(guard.avoiding())
+
+    def test_dead_end_reverses_away(self):
+        guard, _ = self.make(5.0, 10.0, 5.0)
+        guard.apply(Command(100, 100), now=1.0)
+        out = guard.apply(Command(100, 100), now=1.3)
+        self.assertEqual((out.left, out.right), (-70, -70))
+
+    def test_dead_end_without_reverse_stops(self):
+        guard, _ = self.make(5.0, 10.0, 5.0, allow_reverse=False)
+        guard.apply(Command(100, 100), now=1.0)
+        out = guard.apply(Command(100, 100), now=1.3)
+        self.assertEqual((out.left, out.right), (0, 0))
+
+    def test_missing_echo_counts_as_free_side(self):
+        # Kiri tidak bergema (None = jauh), kanan masih tertutup -> belok kiri.
+        guard, _ = self.make(None, 15.0, 12.0)
+        guard.apply(Command(100, 100), now=1.0)
+        out = guard.apply(Command(100, 100), now=1.3)
+        self.assertEqual((out.left, out.right), (-70, 70))
+
+    def test_stale_data_never_turns(self):
+        # Data basi lebih berbahaya daripada diam: stop, jangan belok buta.
+        guard, _ = self.make(80.0, 15.0, 70.0)
+        guard.apply(Command(100, 100), now=1.0)
+        guard._thread = threading.Thread(target=lambda: None)  # apply tidak poll
+        try:
+            guard._last_poll = 0.0  # paksa data basi
+            out = guard.apply(Command(100, 100), now=2.0)
+            self.assertEqual((out.left, out.right), (0, 0))
+        finally:
+            guard._thread = None
+
+    def test_no_avoidance_without_forward_intent(self):
+        # Kontroler memerintahkan berhenti -> guard tidak perlu menghindar.
+        guard, _ = self.make(80.0, 15.0, 70.0)
+        out = guard.apply(Command(0, 0), now=1.0)
+        self.assertEqual((out.left, out.right), (0, 0))
+        out = guard.apply(Command(0, 0), now=1.3)
+        self.assertEqual((out.left, out.right), (0, 0))
+        self.assertFalse(guard.avoiding())
+
+    def test_status_reports_mode(self):
+        guard, _ = self.make(80.0, 15.0, 70.0)
+        self.assertEqual(guard.status(now=1.0)["mode"], "aman")
+        guard.apply(Command(100, 100), now=1.0)
+        self.assertEqual(guard.status(now=1.0)["mode"], "berhenti")
+        guard.apply(Command(100, 100), now=1.3)
+        self.assertEqual(guard.status(now=1.3)["mode"], "menghindar")
+
 if __name__ == "__main__":
     unittest.main()

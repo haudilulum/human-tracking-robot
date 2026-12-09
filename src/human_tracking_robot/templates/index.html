@@ -127,9 +127,11 @@
             ? '<strong style="color:#ff3b30">' + name + " " + txt + "</strong>"
             : name + " " + txt;
         });
-        let head = s.blocked
-          ? '<strong style="color:#ff3b30">STOP</strong>'
-          : (s.stale ? '<strong style="color:#ff8c00">sensor diam</strong>' : "aman");
+        let head = s.mode === "menghindar"
+          ? '<strong style="color:#ff9500">MENGHINDAR</strong>'
+          : (s.blocked
+              ? '<strong style="color:#ff3b30">STOP</strong>'
+              : (s.stale ? '<strong style="color:#ff8c00">sensor diam</strong>' : "aman"));
         $("safety").innerHTML = head + "<br>" + parts.join(" · ") + " cm";
         if (s.error) $("safety").innerHTML += "<br>!" + s.error;
       }

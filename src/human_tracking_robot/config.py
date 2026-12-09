@@ -90,6 +90,10 @@ class SensorConfig:
     stop_distances_cm: Tuple[float, ...] = ()
     # Jeda antar sensor supaya gema satu sensor tidak tertangkap sensor lain.
     inter_read_s: float = 0.01
+    # PWM belok saat menghindar (0..max_pwm), dan margin di atas ambang yang
+    # dianggap "jalur depan benar-benar bersih" sebelum kontrol normal kembali.
+    avoid_pwm: int = 70
+    clear_margin_cm: float = 10.0
     # Sensor menghadap depan: mundur lurus menjauhi halangan tetap diizinkan.
     allow_reverse: bool = True
 

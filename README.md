@@ -121,14 +121,26 @@ Aturan praktis:
 Visi hanya mendeteksi kelas `person`. Kursi, tembok, kabel, atau hewan tidak
 pernah muncul di daftar deteksi, jadi tanpa sensor tambahan robot akan menabrak
 halangan yang tidak terlihat itu. `safety.py` membaca tiga HC-SR04 (kiri,
-tengah, kanan) dan menerapkan satu aturan keras di jalur perintah motor:
+tengah, kanan) dan menerapkan penghindaran di jalur perintah motor:
 
 ```
-jarak sensor mana pun <= ambangnya  ->  Command(0, 0)
+halangan terdeteksi -> BERHENTI selama hold_s
+                     -> BELOK ke sisi yang lebih bebas (avoid_pwm)
+                     -> terus menghindar sampai jalur depan > ambang + margin
+                     -> lanjut pengejaran target
+kedua sisi tertutup  -> MUNDUR lurus menjauhi halangan (bila allow_reverse)
+data sensor basi     -> BERHENTI (data basi tidak boleh memicu belok buta)
 ```
 
-Aturan ini diterapkan setelah `controller.command()` dan sebelum
+Perilaku ini diterapkan setelah `controller.command()` dan sebelum
 `driver.apply()`, jadi berlaku walau target masih terkunci dan terlihat.
+
+Dua setelan baru di blok `sensors:`:
+
+- `avoid_pwm: 70` — PWM belok di tempat saat menghindar.
+- `clear_margin_cm: 10.0` — jarak ekstra di atas ambang yang dianggap
+  "jalur benar-benar bebas"; tanpa margin, robot berhenti-maju berulang
+  di tepi ambang (histeresis).
 
 ### Penempatan
 

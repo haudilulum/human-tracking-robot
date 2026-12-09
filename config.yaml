@@ -90,6 +90,11 @@ sensors:
   hold_s: 0.4             # tetap berhenti 0,4 s setelah halangan hilang
   inter_read_s: 0.01      # jeda antar sensor, cegah gema silang
   allow_reverse: true     # mundur lurus menjauhi halangan tetap boleh
+  # Menghindar: setelah hold_s, robot belok ke sisi yang lebih bebas
+  # (PWM avoid_pwm) sampai jalur depan benar-benar bersih
+  # (ambang + clear_margin_cm), baru melanjutkan pengejaran target.
+  avoid_pwm: 70           # PWM belok di tempat saat menghindar
+  clear_margin_cm: 10.0   # jarak ekstra di atas ambang = jalur bebas
 
 hardware:
   # Dua modul MX1508 (4 kanal, tiap motor punya kanal sendiri).

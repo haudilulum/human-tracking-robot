@@ -109,7 +109,9 @@ class DistanceGuard:
                  labels: Sequence[str] = DEFAULT_LABELS,
                  stop_distances_cm: Optional[Sequence[float]] = None,
                  inter_read_s: float = 0.01,
-                 allow_reverse: bool = True) -> None:
+                 allow_reverse: bool = True,
+                 avoid_pwm: int = 70,
+                 clear_margin_cm: float = 10.0) -> None:
         self._sensors = list(sensors)
         self.stop_distance_cm = float(stop_distance_cm)
         if stop_distances_cm:
@@ -122,12 +124,16 @@ class DistanceGuard:
         self.labels = tuple(labels)
         self.inter_read_s = float(inter_read_s)
         self.allow_reverse = bool(allow_reverse)
+        self.avoid_pwm = max(0, int(avoid_pwm))
+        self.clear_margin_cm = float(clear_margin_cm)
 
         self.readings: List[Optional[float]] = [None] * len(self._sensors)
         self.last_distance_cm: Optional[float] = None
         self.triggered_by: Optional[str] = None
         self.error: Optional[str] = None
         self._blocked_until = 0.0
+        self._avoiding = False
+        self._blocked_since: Optional[float] = None
         self._last_poll: Optional[float] = None
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
@@ -198,15 +204,88 @@ class DistanceGuard:
             thread.join(timeout=1.0)
 
     def apply(self, cmd: Command, now: Optional[float] = None) -> Command:
-        """Nolkan perintah bila ada halangan atau data sensor basi."""
+        """Terapkan pengaman + penghindaran pada perintah motor.
+
+        Urutan keputusan:
+        1. Perintah mundur/diam lewat apa adanya (sensor menghadap depan).
+        2. Data sensor basi -> stop. Data basi tidak boleh memicu belok buta.
+        3. Sedang menghindar -> terus belok sampai jalur depan benar-benar
+           bersih (ambang + clear_margin_cm), baru kontrol normal lagi.
+        4. Halangan baru terdeteksi -> berhenti dulu selama hold_s, lalu
+           belok ke sisi yang lebih bebas. Kedua sisi tertutup -> mundur
+           lurus menjauhi halangan (bila allow_reverse), selain itu stop.
+        """
         if self._thread is None:
             self.poll(now)
         now = time.monotonic() if now is None else now
         if self.allow_reverse and cmd.left <= 0 and cmd.right <= 0:
+            # Tanpa niat maju tidak ada yang perlu dihindari; mundur/diam
+            # tetap diizinkan walau halangan terdeteksi.
             return cmd
-        if self.blocked(now) or self.stale(now):
+        if self.stale(now):
             return Command(0, 0)
-        return cmd
+        clear = self._front_clear()
+        if self._avoiding:
+            if clear:
+                self._reset_avoid()
+                return cmd
+            return self._avoid_command()
+        if clear and not self.blocked(now):
+            with self._lock:
+                self._blocked_since = None
+            return cmd
+        if not self.blocked(now):
+            return cmd
+        with self._lock:
+            if self._blocked_since is None:
+                self._blocked_since = now
+            ready = (now - self._blocked_since) >= self.hold_s
+            if ready:
+                self._avoiding = True
+        if not ready:
+            return Command(0, 0)  # berhenti dulu sebelum mulai menghindar
+        return self._avoid_command()
+
+    def avoiding(self) -> bool:
+        with self._lock:
+            return self._avoiding
+
+    def _reset_avoid(self) -> None:
+        with self._lock:
+            self._avoiding = False
+            self._blocked_since = None
+
+    def _front_clear(self) -> bool:
+        """True bila SEMUA sensor jauh: di atas ambang + clear_margin_cm."""
+        with self._lock:
+            readings = list(self.readings)
+        for index, value in enumerate(readings):
+            if value is None:
+                continue  # tak ada gema = tak ada benda dalam jangkauan
+            if value <= self.thresholds[index] + self.clear_margin_cm:
+                return False
+        return True
+
+    def _avoid_command(self) -> Command:
+        """Belok ke sisi yang lebih bebas; buntu -> mundur lurus / stop."""
+        with self._lock:
+            readings = list(self.readings)
+        pwm = self.avoid_pwm
+        if len(readings) >= 3:
+            left, right = readings[0], readings[-1]
+            left_free = left is None or left > self.thresholds[0] + self.clear_margin_cm
+            right_free = right is None or right > self.thresholds[-1] + self.clear_margin_cm
+            left_val = float("inf") if left is None else left
+            right_val = float("inf") if right is None else right
+            if left_free and left_val >= right_val:
+                return Command(-pwm, pwm)   # belok kiri di tempat
+            if right_free:
+                return Command(pwm, -pwm)   # belok kanan di tempat
+        # Kedua sisi (atau satu-satunya sensor) tertutup: mundur menjauhi
+        # halangan bila diizinkan; sensor tak melihat ke belakang, jadi aman.
+        if self.allow_reverse:
+            return Command(-pwm, -pwm)
+        return Command(0, 0)
 
     def blocked(self, now: Optional[float] = None) -> bool:
         now = time.monotonic() if now is None else now
@@ -233,8 +312,15 @@ class DistanceGuard:
             nearest = self.last_distance_cm
             error = self.error
             triggered = self.triggered_by
+        if self._avoiding:
+            mode = "menghindar"
+        elif self.blocked(now):
+            mode = "berhenti"
+        else:
+            mode = "aman"
         return {
             "enabled": True,
+            "mode": mode,
             "blocked": self.blocked(now),
             "stale": self.stale(now),
             "distance_cm": None if nearest is None else round(nearest, 1),
@@ -280,4 +366,6 @@ def build_guard(config) -> Optional[DistanceGuard]:
         stop_distances_cm=cfg.stop_distances_cm or None,
         inter_read_s=cfg.inter_read_s,
         allow_reverse=cfg.allow_reverse,
+        avoid_pwm=cfg.avoid_pwm,
+        clear_margin_cm=cfg.clear_margin_cm,
     )

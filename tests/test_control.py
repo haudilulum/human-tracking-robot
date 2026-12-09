@@ -74,13 +74,17 @@ class TargetControllerTest(unittest.TestCase):
         self.assertEqual(cmd.right, 0)
         self.assertIsNone(target)
 
-    def test_lost_target_stops_motors(self):
+    def test_lost_target_gives_up_after_search_timeout(self):
         controller = build_controller()
         controller.lock(200, 100, 80, 200)
         controller.last_seen_at = 0.0
+        # Lewat target_timeout_s tapi masih dalam masa pencarian: berputar.
         cmd, _ = controller.command([], frame_width=640, now=10.0)
-        self.assertEqual(cmd.left, 0)
-        self.assertEqual(cmd.right, 0)
+        self.assertEqual((cmd.left, cmd.right), (-55, 55))
+        # Lewat juga search_timeout_s: menyerah, lepas lock, berhenti total.
+        cmd, _ = controller.command([], frame_width=640, now=11.0)
+        self.assertEqual((cmd.left, cmd.right), (0, 0))
+        self.assertFalse(controller.is_locked())
 
     def test_target_left_of_center_turns_left(self):
         controller = build_controller()
@@ -208,6 +212,81 @@ class ConfigTest(unittest.TestCase):
         self.assertNotIn("servo", raw)
         self.assertFalse(hasattr(load_config(CONFIG_PATH).hardware, "servo_pin"))
 
+
+
+class TestSearchLostTarget(unittest.TestCase):
+    """Target hilang lewat timeout: berputar di tempat mencari, lalu berhenti."""
+
+    def setUp(self):
+        self.control = load_config(CONFIG_PATH).control
+        # Pastikan setelan search ada di config repo.
+        self.control.search_pwm = 55
+        self.control.search_timeout_s = 8.0
+
+    def make_locked(self, cx_px):
+        """Lock target sintetis; frame 480 lebar, terakhir terlihat di t=0."""
+        controller = TargetController(self.control)
+        det = Detection(cx_px - 40, 20, 80, 300, 0.9, None)
+        controller.lock(det.x, det.y, det.w, det.h)
+        controller.last_seen_at = 0.0
+        return controller
+
+    def test_search_starts_after_timeout_toward_last_side(self):
+        # Target terakhir di kiri frame -> putar ke kiri.
+        controller = self.make_locked(120)
+        controller.command([], 480, now=1.0)  # masih dalam timeout: bukan cari
+        self.assertFalse(controller.is_searching())
+        cmd, _ = controller.command([], 480, now=3.0)  # > target_timeout_s
+        self.assertEqual((cmd.left, cmd.right), (-55, 55))
+        self.assertTrue(controller.is_searching())
+
+    def test_search_direction_follows_last_side(self):
+        # Target terakhir di kanan frame -> putar ke kanan.
+        controller = self.make_locked(380)
+        controller.command([], 480, now=0.0)
+        cmd, _ = controller.command([], 480, now=3.0)
+        self.assertEqual((cmd.left, cmd.right), (55, -55))
+
+    def test_reacquires_person_with_matching_appearance(self):
+        controller = self.make_locked(120)
+        controller.command([], 480, now=0.0)
+        # Beri appearance: update dengan deteksi ber-hist.
+        hist = tuple([1.0] * 32)
+        det = Detection(140, 20, 80, 300, 0.9, hist)
+        controller.update(det, now=0.5)
+        controller.appearance = hist
+        controller.command([], 480, now=3.0)  # mulai mencari
+        # Orang yang sama muncul lagi -> lock ulang, kontrol normal.
+        cmd, chosen = controller.command([det], 480, now=3.5)
+        self.assertIsNotNone(chosen)
+        self.assertFalse(controller.is_searching())
+
+    def test_ignores_person_with_different_appearance(self):
+        controller = self.make_locked(120)
+        controller.command([], 480, now=0.0)
+        hist = tuple([1.0] * 32)
+        controller.update(Detection(140, 20, 80, 300, 0.9, hist), now=0.5)
+        controller.appearance = hist
+        controller.command([], 480, now=3.0)
+        other = Detection(140, 20, 80, 300, 0.9, tuple([0.0] * 32))
+        cmd, chosen = controller.command([other], 480, now=3.5)
+        self.assertIsNone(chosen)
+        self.assertEqual((cmd.left, cmd.right), (-55, 55))  # tetap mencari
+
+    def test_search_times_out_and_gives_up(self):
+        controller = self.make_locked(120)
+        controller.command([], 480, now=0.0)
+        cmd, _ = controller.command([], 480, now=0.0 + 2.5 + 8.5)
+        self.assertEqual((cmd.left, cmd.right), (0, 0))
+        self.assertFalse(controller.is_searching())
+        self.assertFalse(controller.is_locked())  # target dilepas
+
+    def test_unlock_resets_search_state(self):
+        controller = self.make_locked(120)
+        controller.command([], 480, now=3.0)
+        self.assertTrue(controller.is_searching())
+        controller.unlock()
+        self.assertFalse(controller.is_searching())
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

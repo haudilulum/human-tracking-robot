@@ -455,7 +455,12 @@ menyaring kotak. Nilai rendah saat orang terpotong di tepi frame itu wajar.
 Target yang sedang dikunci digambar dengan kotak oranye lebih tebal, sudut
 tebal, dan label `TARGET 0.91`.
 Penanda hilang otomatis saat target tidak terlihat lebih dari
-`target_timeout_s` (motor juga berhenti).
+`target_timeout_s`. Setelah itu robot **berputar di tempat mencari**
+(`search_pwm`, ke sisi terakhir target terlihat). Selama mencari, kandidat
+person hanya diterima bila penampilannya (warna torso) mirip target lama, jadi
+orang lain yang lewat tidak akan diclock. Lewat `search_timeout_s` (8 s) robot
+menyerah: lock dilepas, motor berhenti, dan lock harus dipasang ulang dari
+dashboard.
 
 Ukuran bounding box **hanya untuk target** dan ditampilkan di dashboard, bukan
 di kotak — baris **Kotak target**, mis.

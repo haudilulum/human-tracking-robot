@@ -51,6 +51,10 @@ class ControlConfig:
     right_invert: bool
     # Ambang kemiripan penampilan (0..1) saat memilih ulang target.
     appearance_threshold: float = 0.55
+    # Mencari ulang target yang hilang: berputar di tempat dengan PWM pelan
+    # ke sisi terakhir target terlihat, dibatasi waktu supaya tidak muter terus.
+    search_pwm: int = 55
+    search_timeout_s: float = 8.0
 
 
 @dataclass
@@ -159,6 +163,7 @@ def load_config(path, overlay: bool = True) -> AppConfig:
         ("forward_pwm", control.forward_pwm),
         ("reverse_pwm", control.reverse_pwm),
         ("turn_pwm", control.turn_pwm),
+        ("search_pwm", control.search_pwm),
     ):
         if not (0 <= value <= control.max_pwm):
             raise ValueError(f"{name} must be within 0..max_pwm")

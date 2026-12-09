@@ -69,6 +69,9 @@ class TargetController:
         self.last_seen_at: float = 0.0
         self.last_height: Optional[float] = None
         self.appearance: Optional[Signature] = None
+        # State mencari ulang target yang hilang lewat timeout.
+        self._searching = False
+        self._search_dir = 1  # -1 = putar kiri, +1 = putar kanan
 
     def lock(self, x: float, y: float, w: float, h: float,
              hist: Optional[Sequence[float]] = None) -> None:
@@ -81,9 +84,13 @@ class TargetController:
         self.locked_box = None
         self.last_height = None
         self.appearance = None
+        self._searching = False
 
     def is_locked(self) -> bool:
         return self.locked_box is not None
+
+    def is_searching(self) -> bool:
+        return self._searching
 
     def _center(self) -> tuple[float, float]:
         assert self.locked_box is not None
@@ -117,8 +124,48 @@ class TargetController:
             self.locked_box = (detection.x, detection.y, detection.w, detection.h)
             self.last_height = detection.h
             self.last_seen_at = now
+            self._searching = False  # target ketemu lagi
             if detection.hist is not None:
                 self.appearance = blend_signature(self.appearance, detection.hist)
+
+    def _reacquire(self, detections: list[Detection]) -> Optional[Detection]:
+        """Cari deteksi dengan penampilan paling mirip target terkunci.
+
+        Berbeda dengan `select()` yang mengharuskan kandidat memuat titik
+        pusat kotak lama (target diam di tempat), pencarian ulang boleh
+        menangkap target di mana pun dalam frame - robot yang berputar akan
+        melihatnya dari arah lain. Tanpa appearance, kandidat tidak bisa
+        diverifikasi dan dibiarkan lewat.
+        """
+        if self.appearance is None:
+            return None
+        best: Optional[Detection] = None
+        best_sim = self.control.appearance_threshold
+        for det in detections:
+            if det.hist is None:
+                continue
+            similarity = signature_similarity(self.appearance, det.hist)
+            if similarity >= best_sim:
+                best, best_sim = det, similarity
+        return best
+
+    def _search_command(self, now: float, frame_width: int) -> Command:
+        """Putar di tempat mencari target; berhenti total saat waktu habis."""
+        control = self.control
+        lost_for = now - self.last_seen_at
+        if lost_for > control.target_timeout_s + control.search_timeout_s:
+            # Target benar-benar pergi: lepas lock, berhenti mencari.
+            self.unlock()
+            return Command()
+        if not self._searching:
+            assert self.locked_box is not None
+            cx = self.locked_box[0] + self.locked_box[2] / 2.0
+            # Mulai dari sisi terakhir target terlihat.
+            self._search_dir = -1 if cx < frame_width / 2.0 else 1
+            self._searching = True
+        if self._search_dir < 0:
+            return Command(-control.search_pwm, control.search_pwm)
+        return Command(control.search_pwm, -control.search_pwm)
 
     def fresh(self, now: Optional[float] = None) -> bool:
         now = time.monotonic() if now is None else now
@@ -141,8 +188,14 @@ class TargetController:
             self.update(target, now)
 
         if not self.fresh(now):
-            # Target hilang: motor berhenti.
-            return Command(), target
+            # Target hilang: coba kunci ulang lewat gerbang penampilan;
+            # kalau tidak ketemu, berputar di tempat mencari.
+            reacquired = self._reacquire(detections)
+            if reacquired is not None:
+                self.update(reacquired, now)
+                target = reacquired
+            else:
+                return self._search_command(now, frame_width), target
 
         target_cx = self.locked_box[0] + self.locked_box[2] / 2.0
         dx = (target_cx - frame_width / 2.0) / frame_width  # -0.5 .. 0.5

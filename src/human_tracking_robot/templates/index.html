@@ -38,7 +38,8 @@
     Driver: <span id="driver">–</span><br>
     Stream: <span id="fps">–</span><br>
     Deteksi: <span id="detfps">–</span><br>
-    Halangan: <span id="safety">–</span>
+    Halangan: <span id="safety">–</span><br>
+    Cari target: <span id="search">–</span>
   </div>
   <p class="hint">Kotak <strong style="color:#ff8c00">oranye</strong> + label TARGET = orang yang dikunci.
     Angka pada label = confidence score YOLO (0–1).
@@ -107,6 +108,9 @@
       } else {
         $("box-h").textContent = "–";
       }
+      $("search").textContent = state.searching
+        ? '<strong style="color:#ff9500">BERPUTAR MENCARI</strong>'
+        : "–";
       $("driver").textContent = state.mock ? "mock" : "gpio";
       const m = state.metrics || {};
       $("fps").textContent = m.stream_fps ? m.stream_fps.toFixed(1) + " fps" : "–";

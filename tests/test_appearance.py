@@ -120,7 +120,8 @@ class ControllerAppearanceGateTest(unittest.TestCase):
             now=self.control.target_timeout_s + 0.5,
         )
         self.assertIsNone(selected)
-        self.assertEqual((cmd.left, cmd.right), (0, 0))
+        # Kandidat ditolak tidak menyegarkan target; robot lanjut mencari.
+        self.assertEqual((cmd.left, cmd.right), (55, -55))
 
 
 if __name__ == "__main__":

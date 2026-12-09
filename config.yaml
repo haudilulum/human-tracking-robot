@@ -46,6 +46,11 @@ control:
   # Optical flow memperbarui kotak pada setiap frame kamera, jadi nilai ini
   # hanya menjadi pengaman ketika frame berhenti datang.
   target_timeout_s: 2.5
+  # Mencari ulang target yang hilang lewat timeout: berputar di tempat
+  # dengan search_pwm ke sisi terakhir target terlihat. Gerbang penampilan
+  # menolak orang lain; lewat search_timeout_s robot menyerah & lepas lock.
+  search_pwm: 55
+  search_timeout_s: 8.0
   control_period_s: 0.08
   center_tolerance: 0.10
   # Jarak dinilai dari TINGGI bounding box target di frame kerja

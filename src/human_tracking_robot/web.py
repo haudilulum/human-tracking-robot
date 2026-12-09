@@ -107,6 +107,7 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
         state = {
             "locked": locked,
             "fresh": fresh,
+            "searching": controller.is_searching(),
             "target": _target_state(controller, now, frame_w),
             "detections": [public(d) for d in detections],
             "frame": {"width": frame_w, "height": camera_cfg.process_height},

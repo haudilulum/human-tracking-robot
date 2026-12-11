@@ -627,6 +627,42 @@ sudo systemctl stop human-tracking-robot
 (`kelas x_tengah y_tengah lebar tinggi`, nilai 0..1). Satu baris = satu kotak,
 jadi "jumlah anotasi" pada laporan = total baris seluruh berkas txt sesi itu.
 
+## Pengambilan data evaluasi (Tabel 4.2 sampai 4.6)
+
+Empat skrip lanjutan. Semua menulis hasilnya ke `data/eval/` atau
+`data/trial/` dalam bentuk JSON/CSV siap salin ke laporan.
+
+```bash
+# Tabel 4.2 - verifikasi fungsional 5 aspek (target, GPIO, sensor, dasbor, halangan)
+.venv/bin/python scripts/verifikasi_fungsional.py --mock
+#    LULUS/GAGAL per aspek -> data/eval/tabel_4_2.json
+#    Di Pi dengan GPIO sungguhan: jalankan tanpa --mock
+#    Dasbor yang sedang berjalan diuji lewat HTTP: --host http://localhost:8000
+
+# Tabel 4.3 - precision, recall, F1, latensi per skenario x metode (IoU 0.5)
+#    butuh data/frame/<sesi> dan data/label/<sesi> dari langkah Tabel 3.2
+.venv/bin/python scripts/eval_deteksi.py --sesi S1 S2 S3 S4 S5
+#    -> data/eval/tabel_4_3.csv
+
+# Tabel 4.4 + 4.6 - satu baris per trial, lalu rekap rerata ± SD
+.venv/bin/python scripts/rekap_trial.py --log data/trial/S1-AI-01.json
+.venv/bin/python scripts/rekap_trial.py --trial S1-AI-01 --rmse 14.2 \
+    --fps 11.2 --latency 89 --sukses 1
+#    -> data/trial/tabel_4_4.csv + ringkasan per skenario x metode
+#    Nama trial: <skenario>-<metode>-<nomor>, metode AI atau Baseline
+#    Log JSON minimal: {"galat_px": [...], "fps":, "latency_ms":, "sukses":}
+
+# Tabel 4.5 + 4.6 - latensi, FPS, CPU, RAM (dari /proc, tanpa psutil)
+.venv/bin/python scripts/ukur_komputasi.py --synthetic --imgsz 640 --frames 20
+#    -> data/eval/tabel_4_5.json (320/640) dan tabel_4_6.json (416)
+```
+
+Trial lengkap: 2 metode x 5 skenario x 10 pengulangan = 100 baris, masing-masing
+satu berkas log. `eval_deteksi.py` mencocokkan kotak dengan IoU 0.5 secara
+greedy satu-ke-satu (satu prediksi hanya boleh cocok ke satu ground truth).
+Detektor pembanding HOG dilewati dengan pesan jelas bila skimage/sklearn tidak
+terpasang, karena OpenCV 5.x menghapus `cv2.HOGDescriptor`.
+
 ## Pengujian
 
 ```bash

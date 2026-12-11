@@ -62,9 +62,20 @@ control:
   distance_tolerance_px: 25
   forward_pwm: 105
   reverse_pwm: 90
-  turn_pwm: 85
+  # PWM belok: LANTAI minimum agar motor bergerak (di bawah 40 motor diam
+  # karena gesekan gearbox), bukan tambahan tetap. Besar sudut diatur
+  # proportional_turn. Sebelumnya turn_pwm ditambahkan ke proportional_turn
+  # sehingga galat arah 0,11 langsung memerintah 101 PWM dan robot menyeberang
+  # melewati target — dengan inferensi 1,75 s perintah itu diulang ~22 kali.
+  turn_pwm: 40
   max_pwm: 180
-  proportional_turn: 150
+  # Sudut belok: PWM = |dx| * proportional_turn, dibatasi max_pwm.
+  #   0,10 -> 18 (kena lantai 40)   0,30 -> 54   0,50 -> 90
+  proportional_turn: 180
+  # Data deteksi lebih tua dari ini diredam bertahap sampai nol pada
+  # target_timeout_s, supaya perintah lama tidak terus diulang saat inferensi
+  # lambat (1,75 s di 416 px, 4,1 s di 640 px).
+  stale_turn_s: 0.6
   proportional_distance: 0.55
   left_invert: false
   right_invert: false

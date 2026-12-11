@@ -213,8 +213,22 @@ class TargetController:
 
         if action == "BELOK":
             direction = -1.0 if dx < 0 else 1.0
-            magnitude = control.turn_pwm + int(abs(dx) * control.proportional_turn)
+            # Proporsional murni: galat kecil = PWM kecil. turn_pwm hanya lantai
+            # agar motor benar-benar bergerak (di bawah itu motor diam), bukan
+            # tambahan tetap — tambahan tetap membuat galat 0,11 langsung
+            # memerintah ~100 PWM dan robot menyeberang melewati target.
+            magnitude = int(abs(dx) * control.proportional_turn)
+            magnitude = max(magnitude, control.turn_pwm)
             magnitude = min(magnitude, control.max_pwm)
+            # Data deteksi yang menua tidak boleh dipakai terus-menerus: dengan
+            # inferensi ~1,75 s, perintah yang sama diulang puluhan kali dan
+            # robot berputar jauh melewati target. Redam perlahan setelah
+            # stale_turn_s, habis tepat saat target_timeout_s.
+            age = now - self.last_seen_at
+            if age > control.stale_turn_s:
+                span = max(control.target_timeout_s - control.stale_turn_s, 1e-3)
+                fade = 1.0 - (age - control.stale_turn_s) / span
+                magnitude = int(magnitude * max(0.0, min(1.0, fade)))
             if direction < 0:
                 left, right = -magnitude, magnitude
             else:

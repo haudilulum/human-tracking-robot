@@ -43,12 +43,18 @@ class ControlConfig:
     distance_tolerance_px: int
     forward_pwm: int
     reverse_pwm: int
+    # PWM belok minimum agar motor bergerak; besarnya sudut diatur
+    # proportional_turn. Nilai ini LANTAI, bukan tambahan tetap.
     turn_pwm: int
     max_pwm: int
     proportional_turn: float
     proportional_distance: float
     left_invert: bool
     right_invert: bool
+    # Setelah sekian detik tanpa deteksi baru, perintah belok diredam bertahap
+    # sampai nol pada target_timeout_s. Mencegah perintah lama diulang terus
+    # saat inferensi lambat sehingga robot berputar melewati target.
+    stale_turn_s: float = 0.6
     # Ambang kemiripan penampilan (0..1) saat memilih ulang target.
     appearance_threshold: float = 0.55
     # Mencari ulang target yang hilang: berputar di tempat dengan PWM pelan

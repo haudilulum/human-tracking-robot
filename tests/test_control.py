@@ -214,6 +214,55 @@ class ConfigTest(unittest.TestCase):
 
 
 
+class TestTurnMagnitude(unittest.TestCase):
+    """Belok harus proporsional terhadap galat arah, bukan lantai tetap.
+
+    Sebelumnya turn_pwm DITAMBAHKAN ke proportional_turn, jadi galat 0,11
+    langsung memerintah ~100 PWM; dengan inferensi 1,75 s perintah itu
+    diulang puluhan kali dan robot menyeberang melewati target.
+    """
+
+    def setUp(self):
+        self.control = load_config(CONFIG_PATH).control
+
+    def lock_at(self, dx_frac, frame=480):
+        controller = TargetController(self.control)
+        h = self.control.distance_target_height_px  # dalam pita jarak
+        cx = frame / 2 + dx_frac * frame
+        det = Detection(cx - 40, 20, 80, h, 0.9, None)
+        controller.lock(det.x, det.y, det.w, det.h)
+        controller.last_seen_at = 1000.0
+        return controller, det
+
+    def test_small_error_does_not_command_large_pwm(self):
+        controller, det = self.lock_at(0.11)
+        cmd, _ = controller.command([det], 480, now=1000.0)
+        self.assertLessEqual(abs(cmd.left), self.control.turn_pwm * 2)
+        self.assertGreater(abs(cmd.left), 0)  # tetap bergerak, bukan nol
+
+    def test_pwm_grows_with_error(self):
+        kecil, d1 = self.lock_at(0.20)
+        besar, d2 = self.lock_at(0.45)
+        p_kecil, _ = kecil.command([d1], 480, now=1000.0)
+        p_besar, _ = besar.command([d2], 480, now=1000.0)
+        self.assertLess(abs(p_kecil.left), abs(p_besar.left))
+
+    def test_never_exceeds_max_pwm(self):
+        controller, det = self.lock_at(0.50)
+        cmd, _ = controller.command([det], 480, now=1000.0)
+        self.assertLessEqual(abs(cmd.left), self.control.max_pwm)
+        self.assertLessEqual(abs(cmd.right), self.control.max_pwm)
+
+    def test_stale_data_fades_turn(self):
+        controller, det = self.lock_at(0.45)
+        awal, _ = controller.command([det], 480, now=1000.0)
+        # Tanpa deteksi baru: perintah melemah bertahap, bukan tetap.
+        tengah, _ = controller.command([], 480, now=1000.0 + 1.2)
+        akhir, _ = controller.command([], 480, now=1000.0 + 2.2)
+        self.assertLess(abs(tengah.left), abs(awal.left))
+        self.assertLess(abs(akhir.left), abs(tengah.left))
+
+
 class TestSearchLostTarget(unittest.TestCase):
     """Target hilang lewat timeout: berputar di tempat mencari, lalu berhenti."""
 

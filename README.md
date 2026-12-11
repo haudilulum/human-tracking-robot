@@ -655,6 +655,12 @@ Empat skrip lanjutan. Semua menulis hasilnya ke `data/eval/` atau
 # Tabel 4.5 + 4.6 - latensi, FPS, CPU, RAM (dari /proc, tanpa psutil)
 .venv/bin/python scripts/ukur_komputasi.py --synthetic --imgsz 640 --frames 20
 #    -> data/eval/tabel_4_5.json (320/640) dan tabel_4_6.json (416)
+
+# Gambar 4.2 - grafik respons kendali (tinggi kotak, galat arah, PWM terhadap waktu)
+.venv/bin/python scripts/rekam_respons.py --kode S1 --detik 20
+#    -> data/respons/S1.csv + data/respons/S1.png
+#    Tanpa hardware (contoh bentuk grafik): tambahkan --mock
+#    Gambar ulang dari CSV: --plot data/respons/S1.csv
 ```
 
 Trial lengkap: 2 metode x 5 skenario x 10 pengulangan = 100 baris, masing-masing

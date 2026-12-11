@@ -64,15 +64,30 @@ def main() -> int:
         print(f"kamera /dev/video{args.device} tidak bisa dibuka")
         return 1
 
+    # cap.set(CAP_PROP_FPS) hanya permintaan; webcam MJPG sering mengabaikannya
+    # dan mengirim lebih cepat. Kalau penulis memakai 15 fps sementara kamera
+    # memberi 22 fps, durasi berkas jadi 260 s untuk rekaman 180 s dan video
+    # diputar lambat. Ukur laju nyata dulu, lalu pakai angka itu.
+    probe_frames = 0
+    probe_start = time.time()
+    while time.time() - probe_start < 1.0:
+        ok, _ = cap.read()
+        if ok:
+            probe_frames += 1
+    probe_elapsed = time.time() - probe_start
+    real_fps = probe_frames / probe_elapsed if probe_elapsed > 0 else args.fps
+    real_fps = max(1.0, real_fps)
+    print(f"laju kamera terukur: {real_fps:.1f} fps (diminta {args.fps:g})")
+
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"),
-                             args.fps, (args.lebar, args.tinggi))
+                             real_fps, (args.lebar, args.tinggi))
     if not writer.isOpened():
         print("gagal membuka penulis video:", path)
         cap.release()
         return 1
 
     print(f"merekam {args.kode} -> {path} "
-          f"({args.lebar}x{args.tinggi}, {args.fps:g} fps, {args.detik:g} s)")
+          f"({args.lebar}x{args.tinggi}, {real_fps:.1f} fps nyata, {args.detik:g} s)")
     print("Ctrl+C untuk berhenti lebih awal")
 
     frames = 0
@@ -95,7 +110,7 @@ def main() -> int:
         writer.release()
         cap.release()
 
-    durasi = frames / args.fps if args.fps else 0.0
+    durasi = frames / real_fps if real_fps else 0.0
     print(f"selesai: {frames} frame, {durasi:.1f} s, berkas {path.stat().st_size / 1e6:.1f} MB")
     return 0
 

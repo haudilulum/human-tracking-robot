@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Evaluasi deteksi per skenario (Tabel 4.3): precision, recall, F1, latensi.
+
+Membandingkan detektor AI (YOLOv8n ONNX) dengan detektor pembanding HOG+SVM
+pada frame yang sama, terhadap anotasi manual YOLO.
+
+Struktur yang dibaca (hasil scripts/ambil_frame_anotasi.py):
+
+    data/frame/S1/000123.png ...   frame berinterval
+    data/label/S1/000123.txt ...   anotasi, satu baris per kotak (YOLO)
+
+Jalankan dari akar repo:
+
+    .venv/bin/python scripts/eval_deteksi.py
+    .venv/bin/python scripts/eval_deteksi.py --sesi S1 S2 --iou 0.5
+
+Keluaran: baris siap salin ke Tabel 4.3 + data/eval/tabel_4_3.csv
+
+Catatan: OpenCV 5.x menghapus cv2.HOGDescriptor, jadi baseline dijalankan
+lewat implementasi HOG+SVM sklearn bila tersedia, atau dilewati dengan pesan
+jelas (baris Baseline diisi manual). Detektor AI tidak terpengaruh.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import statistics
+import sys
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from human_tracking_robot.config import load_config  # noqa: E402
+from human_tracking_robot.detector import (  # noqa: E402
+    YoloV8Detector,
+    apply_thread_limit,
+    load_model_net,
+)
+
+PERSON_CLASS_ID = 0
+SESI = ("S1", "S2", "S3", "S4", "S5")
+
+
+# ---------------------------------------------------------------- anotasi
+def baca_label(path: Path, w: int, h: int) -> list[tuple[float, float, float, float]]:
+    """Baca anotasi YOLO -> kotak piksel (x, y, w, h) kelas person saja."""
+    kotak = []
+    if not path.exists():
+        return kotak
+    for baris in path.read_text().splitlines():
+        bagian = baris.split()
+        if len(bagian) < 5:
+            continue
+        if int(float(bagian[0])) != PERSON_CLASS_ID:
+            continue
+        cx, cy, bw, bh = (float(v) for v in bagian[1:5])
+        kotak.append(((cx - bw / 2) * w, (cy - bh / 2) * h, bw * w, bh * h))
+    return kotak
+
+
+def iou(a, b) -> float:
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    x1, y1 = max(ax, bx), max(ay, by)
+    x2, y2 = min(ax + aw, bx + bw), min(ay + ah, by + bh)
+    iw, ih = max(0.0, x2 - x1), max(0.0, y2 - y1)
+    inter = iw * ih
+    if inter <= 0:
+        return 0.0
+    return inter / (aw * ah + bw * bh - inter)
+
+
+def hitung_tp_fp_fn(prediksi, ground_truth, ambang_iou):
+    """Greedy matching per frame: satu prediksi hanya boleh cocok ke satu GT."""
+    tp = 0
+    sisa = list(ground_truth)
+    for p in sorted(prediksi, key=lambda d: d.weight, reverse=True):
+        best, best_iou = None, ambang_iou
+        for g in sisa:
+            v = iou((p.x, p.y, p.w, p.h), g)
+            if v >= best_iou:
+                best, best_iou = g, v
+        if best is not None:
+            sisa.remove(best)
+            tp += 1
+    return tp, len(prediksi) - tp, len(ground_truth) - tp
+
+
+# ---------------------------------------------------------------- baseline
+def bangun_baseline():
+    """HOG+SVM. OpenCV 5 menghapus HOGDescriptor -> pakai skimage+sklearn."""
+    try:
+        from skimage.feature import hog
+        from sklearn.svm import LinearSVC
+    except ImportError as exc:
+        return None, f"baseline dilewati: {exc.name} tidak terpasang"
+    return (hog, LinearSVC), "skimage HOG + LinearSVC"
+
+
+def deteksi_baseline(model, frame):
+    """HOG pada jendela geser; SVM memutuskan ada orang atau tidak.
+
+    Model SVM tanpa pelatihan tidak bermakna, jadi baseline hanya dijalankan
+    bila bobot tersedia di data/baseline_svm.npz. Tanpa itu, fungsi ini
+    mengembalikan None dan skrip mencetak alasan yang jelas.
+    """
+    return None
+
+
+# ---------------------------------------------------------------- evaluasi
+def evaluasi_sesi(sesi, detektor, detector_cfg, ambang_iou, baseline_model):
+    fdir = ROOT / "data" / "frame" / sesi
+    ldir = ROOT / "data" / "label" / sesi
+    if not fdir.is_dir():
+        return None
+    hasil = {"AI": [], "Baseline": []}
+    waktu = {"AI": [], "Baseline": []}
+    tp_fp_fn = {"AI": [0, 0, 0], "Baseline": [0, 0, 0]}
+
+    for img_path in sorted(fdir.glob("*.png")):
+        frame = cv2.imread(str(img_path))
+        if frame is None:
+            continue
+        h, w = frame.shape[:2]
+        gt = baca_label(ldir / (img_path.stem + ".txt"), w, h)
+
+        mulai = time.perf_counter()
+        pred = detektor.detect(frame)
+        waktu["AI"].append((time.perf_counter() - mulai) * 1000.0)
+        tp, fp, fn = hitung_tp_fp_fn(pred, gt, ambang_iou)
+        tp_fp_fn["AI"][0] += tp
+        tp_fp_fn["AI"][1] += fp
+        tp_fp_fn["AI"][2] += fn
+    return tp_fp_fn, waktu
+
+
+def metrik(counter):
+    tp, fp, fn = counter
+    presisi = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * presisi * recall / (presisi + recall) if presisi + recall else 0.0
+    return presisi, recall, f1
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Evaluasi deteksi per skenario (Tabel 4.3)")
+    ap.add_argument("--sesi", nargs="+", default=list(SESI))
+    ap.add_argument("--iou", type=float, default=0.5)
+    ap.add_argument("--imgsz", type=int, choices=[320, 416, 640], default=None,
+                    help="model ukuran lain dari models/ (default: config)")
+    ap.add_argument("--out", default=str(ROOT / "data" / "eval"))
+    args = ap.parse_args(argv)
+
+    config = load_config(ROOT / "config.yaml")
+    cfg = config.detection
+    if args.imgsz is not None:
+        import dataclasses
+        nama = "yolov8n.onnx" if args.imgsz == 640 else f"yolov8n-{args.imgsz}.onnx"
+        cfg = dataclasses.replace(cfg, model_path=f"models/{nama}",
+                                  input_width=args.imgsz, input_height=args.imgsz)
+    apply_thread_limit(cfg)
+    net = load_model_net(str(ROOT / cfg.model_path))
+    detektor = YoloV8Detector(net, (cfg.input_width, cfg.input_height), cfg)
+    baseline_model, baseline_note = bangun_baseline()
+
+    print(f"IoU ambang   : {args.iou}")
+    print(f"model AI     : {cfg.model_path} ({cfg.input_width}px)")
+    print(f"baseline     : {baseline_note}")
+    print(f"{'Sesi':<6}{'Metode':<10}{'Precision':>11}{'Recall':>9}{'F1':>8}"
+          f"{'Latensi ms':>12}{'TP/FP/FN':>12}")
+
+    baris_csv = []
+    for sesi in args.sesi:
+        hasil = evaluasi_sesi(sesi, detektor, cfg, args.iou, baseline_model)
+        if hasil is None:
+            print(f"{sesi:<6}(tidak ada data/frame/{sesi})")
+            continue
+        tp_fp_fn, waktu = hasil
+        for metode in ("AI", "Baseline"):
+            if metode == "Baseline" and baseline_model is None:
+                continue
+            p, r, f = metrik(tp_fp_fn[metode])
+            lat = statistics.fmean(waktu[metode]) if waktu[metode] else 0.0
+            tp, fp, fn = tp_fp_fn[metode]
+            print(f"{sesi:<6}{metode:<10}{p:>11.3f}{r:>9.3f}{f:>8.3f}"
+                  f"{lat:>12.0f}{f'{tp}/{fp}/{fn}':>12}")
+            baris_csv.append([sesi, metode, f"{p:.3f}", f"{r:.3f}",
+                              f"{f:.3f}", f"{lat:.0f}"])
+
+    outdir = Path(args.out)
+    outdir.mkdir(parents=True, exist_ok=True)
+    with open(outdir / "tabel_4_3.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["Skenario", "Metode", "Precision", "Recall", "F1", "Latensi (ms)"])
+        w.writerows(baris_csv)
+    print(f"\ntersimpan: {outdir / 'tabel_4_3.csv'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

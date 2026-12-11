@@ -605,6 +605,28 @@ Untuk melihat nilai efektif setelah overlay:
 PYTHONPATH=src python3 -c "from human_tracking_robot.config import load_config; c=load_config('config.yaml'); print(c.detection.model_path, c.detection.input_width, c.control.target_timeout_s)"
 ```
 
+## Pengambilan data evaluasi (Tabel 3.2)
+
+Tiga skrip untuk mengisi durasi, jumlah frame, dan jumlah anotasi per sesi.
+
+```bash
+# 1. rekam satu sesi (hentikan layanan dulu agar kamera tidak dipakai ganda)
+sudo systemctl stop human-tracking-robot
+.venv/bin/python scripts/rekam_sesi.py --kode S1 --detik 180
+#    -> data/video/S1.mp4
+
+# 2. ambil frame berinterval untuk dianotasi (1 frame tiap 15 frame = 1 detik)
+.venv/bin/python scripts/ambil_frame_anotasi.py --kode S1 --interval 15
+#    -> data/frame/S1/000015.png, 000030.png, ...
+
+# 3. setelah anotasi selesai, hitung ringkasannya
+.venv/bin/python scripts/hitung_dataset.py
+```
+
+`data/label/S1/000015.txt` berisi anotasi YOLO untuk frame `000015.png`
+(`kelas x_tengah y_tengah lebar tinggi`, nilai 0..1). Satu baris = satu kotak,
+jadi "jumlah anotasi" pada laporan = total baris seluruh berkas txt sesi itu.
+
 ## Pengujian
 
 ```bash

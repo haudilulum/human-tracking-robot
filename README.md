@@ -627,6 +627,110 @@ sudo systemctl stop human-tracking-robot
 (`kelas x_tengah y_tengah lebar tinggi`, nilai 0..1). Satu baris = satu kotak,
 jadi "jumlah anotasi" pada laporan = total baris seluruh berkas txt sesi itu.
 
+### Anotasi frame di Roboflow
+
+Anotasi adalah ground truth, jadi tetap diputuskan manusia. Roboflow hanya
+mempercepat menggambar dan mengekspor ke format YOLO. Kerjakan di laptop;
+Pi tidak perlu internet untuk langkah ini.
+
+**1. Tarik frame dari Pi**
+
+```bash
+rsync -avh --progress pi@raspberrypi.local:~/human-tracking-robot/data/frame/ \
+    ~/data-pi/frame/
+```
+
+Kalau mDNS gagal, ganti `raspberrypi.local` dengan IP Pi (`hostname -I` di Pi).
+
+**2. Buat proyek di roboflow.com**
+
+- Daftar/masuk, lalu **Create New Project**
+- Project type: **Object Detection**
+- Nama proyek: mis. `human-tracking-robot`
+- Annotation group: biarkan kosong
+
+**3. Unggah frame satu sesi per batch**
+
+- **Upload** → pilih semua `.png` dari `~/data-pi/frame/S1`
+- Tunggu sampai selesai; Roboflow menyimpan nama berkas, jadi `000015.png`
+  tetap `000015.png` dan nanti bisa dipasangkan kembali dengan anotasi
+
+**4. Anotasi**
+
+- Buka tiap gambar, tekan `B`, tarik kotak mengelilingi **seluruh tubuh orang
+  yang terlihat**, termasuk bagian yang terpotong tepi frame
+- Kelas: `person` (satu kelas saja; kelas lain diabaikan saat evaluasi)
+- Anotasi **semua** orang di frame, bukan hanya target — kalau ada orang lain
+  melintas (S5), dia juga dapat kotak
+- Frame tanpa orang: biarkan kosong tanpa kotak (tetap diekspor, jadi tidak
+  dihitung sebagai FN)
+
+**5. Ekspor format YOLO**
+
+- **Generate** → pilih **Train/Test/Valid split: None** (jangan dibagi; semua
+  frame harus masuk satu set)
+- **Preprocessing**: None. **Augmentation**: None. Augmentasi akan mengubah
+  koordinat kotak dan merusak evaluasi
+- **Generate**, lalu unduh format **YOLOv8** (zip)
+
+**6. Pasang hasilnya ke repo**
+
+Isi zip: `data.yaml`, `images/`, `labels/*.txt`. Yang dipakai hanya `labels/`.
+
+```bash
+# sesuaikan nama folder hasil ekstrak
+unzip ~/Downloads/human-tracking-robot.yolov8.zip -d ~/data-pi/roboflow
+
+# Roboflow menamai label sama dengan gambar (000015.txt), jadi bisa langsung
+# disalin ke folder sesi yang sesuai
+mkdir -p ~/data-pi/label/S1
+cp ~/data-pi/roboflow/train/labels/*.txt ~/data-pi/label/S1/     # cek nama folder
+
+# periksa pasangan gambar-label sebelum dikirim
+python3 - <<'EOF'
+from pathlib import Path
+img = {p.stem for p in Path.home().joinpath("data-pi/frame/S1").glob("*.png")}
+lbl = {p.stem for p in Path.home().joinpath("data-pi/label/S1").glob("*.txt")}
+print("frame:", len(img), "label:", len(lbl), "cocok:", len(img & lbl))
+print("label tanpa frame:", sorted(lbl - img)[:5])
+EOF
+```
+
+Angka `cocok` harus sama dengan jumlah frame. Kalau tidak, ada berkas yang
+hilang atau salah nama.
+
+**7. Kirim balik ke Pi**
+
+```bash
+rsync -avh ~/data-pi/label/ \
+    pi@raspberrypi.local:~/human-tracking-robot/data/label/
+```
+
+**8. Hitung ringkasan**
+
+```bash
+ssh pi@raspberrypi.local
+cd ~/human-tracking-robot
+.venv/bin/python scripts/hitung_dataset.py --durasi-nyata 180
+```
+
+Kolom Anotasi dan Frame teranotasi kini terisi. Ulangi langkah 3–7 untuk S2
+sampai S5; jangan campur sesi dalam satu unggahan agar folder label tetap
+terpisah.
+
+**Catatan penting soal evaluasi.** Ground truth tidak boleh berasal dari
+prediksi model yang sedang diuji, karena precision dan recall akan mendekati
+1,0 secara definisi. Kalau memakai bantuan pra-anotasi, setiap kotak tetap
+harus diperiksa dan dikoreksi manusia. Roboflow punya fitur *Smart Polygon* /
+*Auto-label*; jangan aktifkan untuk frame yang akan dipakai mengevaluasi model
+itu sendiri.
+
+**Kalau malas manual.** labelImg (`pip install labelImg`) melakukan hal sama
+secara offline: `Open Dir` ke folder frame, `Change Save Dir` ke folder label,
+pilih format YOLO, tekan `W` untuk menggambar, `Ctrl+S` menyimpan,
+`D` frame berikutnya. Roboflow dipilih karena bisa diakses dari browser mana
+saja dan ekspornya sudah berupa `.txt`.
+
 ## Pengambilan data evaluasi (Tabel 4.2 sampai 4.6)
 
 Empat skrip lanjutan. Semua menulis hasilnya ke `data/eval/` atau

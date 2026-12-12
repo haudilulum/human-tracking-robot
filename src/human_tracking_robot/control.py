@@ -281,20 +281,22 @@ class TargetController:
             self._end_burst(now, dx, 0, control)
             return 0
 
-        # Satu pulsa lantai sudah menempuh sudut tertentu. Kalau sisa anggaran
-        # lebih kecil dari itu, pulsa tidak boleh diberikan: PWM lantai 40
-        # selama 0,08 s pada laju 2,5x menempuh ~8 derajat, sedangkan sisa
-        # anggaran bisa tinggal 3 derajat. Itulah overshoot terakhir yang
-        # terukur - bukan soal besar PWM, tapi butir terkecil yang bisa
-        # diperintahkan.
-        pulsa_deg = control.turn_pwm * control.deg_per_pwm * self._turn_gain * dt
+        # Roda luar berputar DUA KALI perintah (roda-maju: sisi dalam diam),
+        # jadi sudut yang ditempuh tiap periode dihitung dari sisi luar.
+        langkah_luar = 2.0 * magnitude * control.deg_per_pwm * self._turn_gain * dt
+        # Satu pulsa sisi luar sudah menempuh sudut tertentu. Kalau sisa
+        # anggaran lebih kecil dari itu, pulsa tidak boleh diberikan: PWM
+        # lantai 40 x 2 selama 0,08 s menempuh ~16 derajat pada laju 2,5x,
+        # sedangkan sisa anggaran bisa tinggal 3 derajat. Pulsa yang lebih
+        # besar dari kebutuhan justru membuat target lewat.
+        pulsa_deg = 2.0 * control.turn_pwm * control.deg_per_pwm * self._turn_gain * dt
         if self._turn_budget_deg < pulsa_deg:
             self._turn_carry_deg = self._turn_budget_deg
             self._turn_budget_deg = 0.0
             self._end_burst(now, dx, 0, control)
             return 0
 
-        langkah = magnitude * control.deg_per_pwm * self._turn_gain * dt
+        langkah = langkah_luar
         if langkah >= self._turn_budget_deg:
             if langkah > 0:
                 magnitude = max(0, int(magnitude * self._turn_budget_deg / langkah))
@@ -433,11 +435,12 @@ class TargetController:
             self._search_settle_until = now + control.search_settle_s
             return Command()
 
-        # Putar pelan, di bawah search_pwm bila itu terlalu cepat untuk
-        # menghasilkan frame yang bisa dipakai.
+        # Sapu dengan RODA MAJU di sisi luar, sisi dalam diam - sama pola
+        # dengan belok. Putar di tempat membuat sisi dalam berputar mundur
+        # dan sapuan terlalu cepat sehingga target terlewat.
         if self._search_dir < 0:
-            return Command(-control.search_pwm, control.search_pwm)
-        return Command(control.search_pwm, -control.search_pwm)
+            return Command(0, control.search_pwm)
+        return Command(control.search_pwm, 0)
 
     def fresh(self, now: Optional[float] = None) -> bool:
         now = time.monotonic() if now is None else now
@@ -511,10 +514,17 @@ class TargetController:
             # Batasi pada sudut yang memang dibutuhkan; tanpa ini perintah yang
             # sama diulang selama satu selang inferensi dan robot melewati target.
             magnitude = self._turn_within_budget(magnitude, direction, dx, now, control)
+            # Belok dengan RODA MAJU, bukan putar di tempat. Dulu sisi dalam
+            # diputar mundur (kiri: kiri mundur, kanan maju) sehingga robot
+            # berputar di tempat, kamera menyapu cepat, dan pengguna melihat
+            # roda berputar mundur. Sekarang sisi dalam berhenti dan sisi
+            # luar maju dua kali besarnya: torsi putar sama, roda tidak pernah
+            # mundur, dan robot menyambung maju alih-alih berputar diam.
+            luar = min(2 * magnitude, control.max_pwm)
             if direction < 0:
-                left, right = -magnitude, magnitude
+                left, right = 0, luar
             else:
-                left, right = magnitude, -magnitude
+                left, right = luar, 0
         elif action in ("MAJU", "MUNDUR"):
             magnitude = self._move_within_burst(action, distance_error,
                                                 now, control)

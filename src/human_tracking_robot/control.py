@@ -136,6 +136,13 @@ class TargetController:
         # sempat menghasilkan frame tajam. Berputar terus membuat gambar blur
         # dan model tidak pernah menemukan target.
         self._search_started: Optional[float] = None
+        # Waktu deteksi terakhir yang SUDAH dipakai untuk memerintahkan pulsa.
+        # Satu pulsa per data segar: dengan inferensi ~1 detik dan periode
+        # kendali 0,08 detik, perintah yang sama diulang ~12 kali dan robot
+        # menyapu 12 pulsa untuk satu koreksi - itulah overshoot yang membuat
+        # target terlewat. Menunggu data baru membatasi overshoot maksimum
+        # pada SATU pulsa, berapa pun laju putar sebenarnya.
+        self._last_fire_seen: float = -1.0
         self._search_settle_until: float = 0.0
 
     def lock(self, x: float, y: float, w: float, h: float,
@@ -185,6 +192,8 @@ class TargetController:
         best_distance = float("inf")
         cadangan: Optional[Detection] = None
         cadangan_jarak = float("inf")
+        cadangan_luar: Optional[Detection] = None
+        cadangan_luar_jarak = float("inf")
         for det in detections:
             if not contains(det, cx, cy):
                 # Kandidat cadangan: lolos gerbang penampilan dan tidak jauh
@@ -209,6 +218,17 @@ class TargetController:
                 batas = frame_width if frame_width else det.w * 2.0
                 if jauh <= batas and jauh < cadangan_jarak:
                     cadangan, cadangan_jarak = det, jauh
+                # Di luar jendela pun tetap diingat kalau penampilannya cocok
+                # DAN kotaknya masih menyentuh frame. Robot yang berbelok cepat
+                # (atau target yang berjalan menjauh) menggeser kotak melebihi
+                # satu lebar frame. Dengan hanya jendela, select() balik None,
+                # locked_box tidak pernah diperbarui, dx mentok di nilai lama,
+                # dan robot berputar terus satu arah tanpa henti - terukur dx
+                # -3,1 (-312% lebar frame) sebelum target hilang. Penampilan
+                # tetap menjaga agar orang lain tidak dikira target.
+                if (frame_width and det.x + det.w > 0 and det.x < frame_width
+                        and jauh < cadangan_luar_jarak):
+                    cadangan_luar, cadangan_luar_jarak = det, jauh
                 continue
             # Gerbang penampilan: orang lain yang berada di posisi sama tetap
             # ditolak kalau warna/pakaiannya berbeda dari target terkunci.
@@ -220,7 +240,11 @@ class TargetController:
             if distance < best_distance:
                 best = det
                 best_distance = distance
-        return best if best is not None else cadangan
+        if best is not None:
+            return best
+        if cadangan is not None:
+            return cadangan
+        return cadangan_luar
 
     def update(self, detection: Optional[Detection], now: Optional[float] = None) -> None:
         now = time.monotonic() if now is None else now
@@ -276,6 +300,15 @@ class TargetController:
         galat_deg = abs(dx) * control.fov_deg
         if now < self._settle_until:
             return 0, 0.0
+        # Satu pulsa per deteksi segar. Deteksi hanya diperbarui ~1x/detik
+        # (inferensi), sedangkan periode kendali 0,08 detik: tanpa gerbang ini
+        # perintah yang sama diulang 12 kali dan satu koreksi menyapu 12 pulsa
+        # (~150 derajat) padahal yang dibutuhkan 16. Target menyeberang dan
+        # keluar frame. Menunggu data baru membatasi overshoot maksimum pada
+        # satu pulsa, berapa pun laju putar sebenarnya dan berapa pun salah
+        # kalibrasi deg_per_pwm.
+        if self._last_fire_seen >= self.last_seen_at - 1e-9:
+            return 0, 0.0
         if self._lock_dx0 is None:
             self._lock_dx0 = dx
             self._lock_need_deg = galat_deg
@@ -314,12 +347,19 @@ class TargetController:
             self._settle_until = now + control.turn_settle_s
             return 0, 0.0
 
-        # Galat membesar = koreksi baru, hitung ulang.
+        # Galat MEMBESAR sementara robot berbelok ke arah galat = salah satu
+        # dari dua hal: target menjauh lebih cepat daripada putaran robot,
+        # atau robot sudah melewati dan data lama belum diperbarui. Dua-duanya
+        # dijawab sama: BERHENTI berbelok dan beri jeda supaya posisi target
+        # ditetapkan ulang. Versi lama justru menghitung ulang anggaran dan
+        # MELANJUTKAN putaran, sehingga target terdorong keluar frame lalu
+        # hilang - keluhan "objek terlewat saat belok".
+        # Acuan TIDAK direset di sini: kalau target memang menjauh, koreksi
+        # berikutnya sesudah jeda yang menetapkannya.
         if abs(dx) > abs(self._lock_dx0) + 1e-9:
-            self._lock_dx0 = dx
-            self._lock_need_deg = galat_deg
-            self._burst_deg = 0.0
-            return magnitude, galat_deg
+            self._pulse_acc = 0.0
+            self._settle_until = now + control.turn_settle_s
+            return 0, 0.0
 
         if self._lock_need_deg is None:
             return magnitude, galat_deg
@@ -328,10 +368,30 @@ class TargetController:
         # pengukuran; estimasi hanya dipakai selama pengukuran belum bergerak
         # sama sekali (deteksi statis / target diam persis di tempat).
         terukur = (abs(self._lock_dx0) - abs(dx)) * control.fov_deg
+        # Estimasi integrasi PWM dan pengukuran pergeseran frame HARUS
+        # disinkronkan setiap kali pengukuran segar datang. Tanpa ini
+        # keduanya bercabang: estimasi bilang 16 derajat, pengukuran 9, dan
+        # `tersapu` memakai yang lebih kecil -> sisa muncul lagi -> robot
+        # mengulang koreksi yang sudah selesai, lalu gain belajar dari rasio
+        # yang salah dan menurun, yang justru MEMBESARKAN pwm_laju. Robot
+        # berputar bolak-balik melewati target (terukur 22-47% lebar frame).
         if terukur > 1e-6:
-            tersapu = terukur
+            tersapu = max(terukur, self._burst_deg) if self._burst_deg > 0 else terukur
         else:
             tersapu = self._burst_deg
+        # Anggaran sudut HABIS = berhenti berbelok, tidak peduli apakah
+        # pengukuran masih bergerak atau tidak. Pemeriksaan "sisa < satu
+        # pulsa" saja tidak cukup: kalau sisa sudah negatif (anggaran
+        # terlampaui), kondisi itu tidak pernah tercapai dan pulsa terus
+        # keluar - terukur dx -3,1 (312% lebar frame) sebelum target keluar
+        # bidang pandang.
+        # Anggaran habis = berhenti berbelok. Overshoot maksimum sekarang
+        # dibatasi gerbang satu-pulsa-per-deteksi, jadi tidak perlu penalti
+        # gain di sini - penalti itu menumpuk tiap periode kendali dan
+        # mendorong gain ke batas maksimum dalam beberapa detik.
+        if tersapu >= self._lock_need_deg - 1e-9:
+            self._pulse_acc = 0.0
+            return 0, 0.0
         sisa = self._lock_need_deg - tersapu
         # Jangan pernah memblokir total di sini. Blokir total pernah membuat
         # galat 5,8 derajat (kurang dari satu pulsa 6,4 derajat) membeku:
@@ -346,11 +406,17 @@ class TargetController:
         # diperintahkan. Ini yang membuat robot berhenti tepat walau
         # deg_per_pwm meleset jauh - tanpa ini estimasi selalu mengalahkan
         # pengukuran dan robot diblokir 15 derajat sebelum tengah.
+        # Gain belajar dari perbandingan estimasi LAMA vs pengukuran, dihitung
+        # SEBELUM estimasi disinkronkan - kalau tidak rasionya selalu 1 dan
+        # gain tidak pernah belajar apa pun.
         if terukur > 1e-6 and self._burst_deg > 1e-6:
             rasio = terukur / self._burst_deg
             self._turn_gain *= 0.7 + 0.3 * min(max(rasio, 1e-3), 10.0)
             self._turn_gain = max(control.turn_gain_min,
                                   min(control.turn_gain_max, self._turn_gain))
+        if terukur > 1e-6:
+            # Sinkronkan estimasi ke kenyataan yang terukur.
+            self._burst_deg = terukur
         # Poros: kedua roda menyumbang putaran.
         self._burst_deg += 2.0 * magnitude * control.deg_per_pwm * self._turn_gain \
             * control.control_period_s
@@ -589,6 +655,10 @@ class TargetController:
             magnitude, sisa = self._turn_within_budget(int(desired), direction,
                                                        dx, now, control)
             magnitude = self._pulsed(float(magnitude), control, sisa_deg=sisa)
+            if magnitude:
+                # Pulsa keluar: deteksi ini sudah terpakai. Tunggu frame baru
+                # sebelum boleh menembak lagi.
+                self._last_fire_seen = self.last_seen_at
             # Belok = POROS: satu roda maju, roda lain MUNDUR sama besar.
             #   belok kiri  -> kiri mundur, kanan maju
             #   belok kanan -> kiri maju,   kanan mundur

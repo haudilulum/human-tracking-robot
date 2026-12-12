@@ -318,6 +318,12 @@ def main(argv=None) -> int:
             baris_csv.append([sesi, metode, f"{p:.3f}", f"{r:.3f}",
                               f"{f:.3f}", f"{lat:.0f}"])
 
+    if not baris_csv:
+        # Tanpa satu pun sesi terproses, jangan tulis file kosong: CSV berisi
+        # header saja mudah disalahartikan sebagai "sudah diukur, hasilnya nol".
+        print("\ntidak ada sesi terproses; tabel_4_3.csv tidak ditulis")
+        return 1
+
     outdir = Path(args.out)
     outdir.mkdir(parents=True, exist_ok=True)
     with open(outdir / "tabel_4_3.csv", "w", newline="") as fh:

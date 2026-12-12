@@ -385,11 +385,27 @@ class TargetController:
         # terlampaui), kondisi itu tidak pernah tercapai dan pulsa terus
         # keluar - terukur dx -3,1 (312% lebar frame) sebelum target keluar
         # bidang pandang.
-        # Anggaran habis = berhenti berbelok. Overshoot maksimum sekarang
-        # dibatasi gerbang satu-pulsa-per-deteksi, jadi tidak perlu penalti
-        # gain di sini - penalti itu menumpuk tiap periode kendali dan
-        # mendorong gain ke batas maksimum dalam beberapa detik.
+        # Anggaran habis. Dua kemungkinan, dan keduanya butuh jawaban
+        # berbeda. Kalau target SUDAH mendekati tengah, koreksi selesai -
+        # diam. Kalau target MASIH jauh di luar toleransi, anggaran itu
+        # sudah tidak relevan (target bergeser, robot tidak menempuh sudut
+        # yang diperkirakan, atau deteksi macet): buka koreksi BARU dari
+        # posisi sekarang. Versi sebelumnya mengunci terus di sini, dan
+        # karena status tetap BELOK sementara motor nol, gejalanya persis
+        # "status belok tapi robot diam saja".
         if tersapu >= self._lock_need_deg - 1e-9:
+            # Koreksi baru hanya dibuka kalau target SUDAH bergerak ke arah
+            # tengah (|dx| menyusut nyata). Kalau |dx| tak berubah sama
+            # sekali, deteksi macet atau target berjalan menjauh secepat
+            # putaran robot - mengulang putaran hanya menambah sudut tanpa
+            # hasil, terukur 102 derajat untuk kebutuhan 22.
+            maju = abs(dx) < abs(self._lock_dx0) - 0.02
+            if abs(dx) > control.center_tolerance and maju:
+                self._lock_dx0 = dx
+                self._lock_need_deg = galat_deg
+                self._burst_deg = 0.0
+                self._pulse_acc = 0.0
+                return magnitude, galat_deg
             self._pulse_acc = 0.0
             return 0, 0.0
         sisa = self._lock_need_deg - tersapu

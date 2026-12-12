@@ -757,7 +757,7 @@ Empat skrip lanjutan. Semua menulis hasilnya ke `data/eval/` atau
 
 # Tabel 4.5 + 4.6 - latensi, FPS, CPU, RAM (dari /proc, tanpa psutil)
 .venv/bin/python scripts/ukur_komputasi.py --synthetic --imgsz 640 --frames 20
-#    -> data/eval/tabel_4_5.json (320/640) dan tabel_4_6.json (320)
+#    -> data/eval/tabel_4_5.json (dengan --imgsz 320/640) dan tabel_4_6.json (tanpa --imgsz)
 
 # Gambar 4.2 - grafik respons kendali (tinggi kotak, galat arah, PWM terhadap waktu)
 .venv/bin/python scripts/rekam_respons.py --kode S1 --detik 20
@@ -785,14 +785,44 @@ Unit test hanya memverifikasi logika dan tidak membuktikan robot aman atau stabi
 
 ```text
 src/human_tracking_robot/
-├── __main__.py       # entry point
-├── config.py         # konfigurasi YAML
-├── camera.py         # capture, deteksi, frame JPEG
-├── control.py        # target lock dan kontrol diferensial
+├── __main__.py       # entry point: parse argumen, rakit layanan, jalankan Flask
+├── config.py         # dataclass konfigurasi + load_config (overlay config.local.yaml)
+├── camera.py         # capture thread, deteksi async, frame JPEG
+├── detector.py       # YOLOv8n ONNX lewat OpenCV DNN
+├── control.py        # target lock, cari ulang, kontrol diferensial
 ├── appearance.py     # histogram HSV torso untuk gating target
 ├── tracking.py       # optical flow antar-deteksi (Lucas-Kanade)
+├── safety.py         # tiga HC-SR04: berhenti, belok ke sisi bebas
 ├── hardware.py       # driver GPIO (8 pin MX1508) dan mock
-├── overlay.py        # gambar kotak + label confidence + penanda TARGET
+├── motor_test.py     # tes motor manual (tanpa dashboard)
+├── overlay.py        # kotak + label confidence + penanda TARGET
 ├── web.py            # Flask API dan dashboard
 └── templates/index.html
+
+scripts/                        # skrip pengumpul data laporan
+├── install_service.sh          # daftarkan systemd unit
+├── install_deploy_hook.sh      # hook post-merge -> deploy_pi.sh
+├── deploy_pi.sh                # kirim ke Pi lewat rsync
+├── download_model.py           # unduh/export model ONNX
+├── use_imgsz.py                # tukar ukuran model (320/640)
+├── bench_detect.py             # ukur waktu inferensi di mesin ini
+├── test_distance.py            # uji HC-SR04 tanpa robot
+├── rekam_sesi.py               # rekam video sesi (Tabel 3.2)
+├── ambil_frame_anotasi.py      # ekstrak frame untuk anotasi
+├── hitung_dataset.py           # rekap durasi/frame/anotasi
+├── rekam_respons.py            # grafik respons kendali (Gambar 4.2)
+├── verifikasi_fungsional.py    # 5 aspek fungsional (Tabel 4.2)
+├── eval_deteksi.py             # precision/recall/F1 (Tabel 4.3)
+├── rekap_trial.py              # rekap trial robot-level (Tabel 4.4, 4.6)
+└── ukur_komputasi.py           # latensi/FPS/CPU/RAM (Tabel 4.5, 4.6)
+
+tests/                          # 149 unit test, tanpa hardware
+data/                           # tidak di-track git (*), dihasilkan di perangkat
+├── video/  frame/  label/      # bahan Tabel 3.2 dan 4.3
+├── trial/  respons/  eval/     # keluaran skrip pengukuran
+models/                         # *.onnx tidak di-track git
 ```
+
+(*) `data/` sengaja diabaikan git: semua isinya keluaran skrip pengukuran dan
+harus dihasilkan ulang di perangkat uji. Membawanya dari mesin lain — apalagi
+dari hasil `--mock` — akan membuat angka laporan tidak sah.

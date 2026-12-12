@@ -8,3 +8,7 @@ config.local.yaml
 .pytest_cache/
 .mypy_cache/
 *.log
+
+# Keluaran skrip pengukuran: harus dihasilkan ulang di perangkat, bukan
+dibawa dari mesin lain. Jangan di-commit.
+data/

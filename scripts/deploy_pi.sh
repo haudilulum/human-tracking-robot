@@ -10,10 +10,12 @@
 # Default target: pi@raspberrypi.local:~/human-tracking-robot
 # Nama .local dipakai karena IP DHCP Pi sering berubah setelah reboot; ganti
 # dengan PI=pi@<ip> bila jaringan tidak punya mDNS/avahi.
-# Yang tidak dikirim/terhapus di Pi: .git, .venv, config.local.yaml, *.csv,
-# *.log. Model ONNX di models/ ikut tersalin (sekali ~13 MB; sesudahnya rsync
-# hanya mengirim bila file berubah), karena model tidak ada di git dan tanpa
-# file ini program langsung gagal start di Pi.
+# Yang tidak dikirim/terhapus di Pi: .git, .venv, config.local.yaml, data/,
+# *.csv, *.log. Model ONNX di models/ ikut tersalin (sekali ~13 MB; sesudahnya
+# rsync hanya mengirim bila file berubah), karena model tidak ada di git dan
+# tanpa file ini program langsung gagal start di Pi. data/ dikecualikan karena
+# isinya rekaman dan anotasi yang hanya ada di Pi — menyalinnya dari laptop
+# akan menimpa sesi yang sudah direkam.
 set -euo pipefail
 
 PULL=1
@@ -58,6 +60,9 @@ EXCLUDES=(
   --exclude "*.pyc"
   --exclude "models/*.part"
   --exclude "config.local.yaml"
+  # data/ berisi rekaman dan anotasi yang hanya ada di Pi. Tanpa exclude ini
+  # rsync menimpa data sesi di Pi dengan folder kosong milik laptop.
+  --exclude "data"
   --exclude "*.csv"
   --exclude "*.log"
   --exclude ".DS_Store"

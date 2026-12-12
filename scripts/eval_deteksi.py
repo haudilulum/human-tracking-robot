@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import statistics
 import sys
 import time
@@ -206,7 +205,6 @@ def evaluasi_sesi(sesi, detektor, detector_cfg, ambang_iou, baseline_model,
     ldir = Path(label_root) / sesi
     if not fdir.is_dir():
         return None
-    hasil = {"AI": [], "Baseline": []}
     waktu = {"AI": [], "Baseline": []}
     tp_fp_fn = {"AI": [0, 0, 0], "Baseline": [0, 0, 0]}
 

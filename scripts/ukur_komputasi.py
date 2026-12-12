@@ -17,7 +17,8 @@ models/ dan diukur bergantian:
     .venv/bin/python scripts/ukur_komputasi.py --imgsz 320
     .venv/bin/python scripts/ukur_komputasi.py --imgsz 640
 
-Keluaran: data/eval/tabel_4_5.json dan data/eval/tabel_4_6.json
+Keluaran: data/eval/tabel_4_5.json (perbandingan 320 vs 640) dan
+data/eval/tabel_4_6.json (setelan aktif dari config.yaml, tanpa --imgsz)
 """
 from __future__ import annotations
 
@@ -140,7 +141,9 @@ def main(argv=None) -> int:
 
     outdir = Path(args.out)
     outdir.mkdir(parents=True, exist_ok=True)
-    nama = "tabel_4_5.json" if args.imgsz in (320, 640) else "tabel_4_6.json"
+    # 4.5 = perbandingan antar-ukuran (dipanggil dengan --imgsz),
+    # 4.6 = setelan aktif dari config.yaml (dipanggil tanpa --imgsz).
+    nama = "tabel_4_5.json" if args.imgsz is not None else "tabel_4_6.json"
     path = outdir / nama
     lama = json.loads(path.read_text()) if path.exists() else {}
     lama[str(cfg.input_width)] = hasil

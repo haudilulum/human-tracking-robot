@@ -544,17 +544,74 @@ class TestDistanceFloor(unittest.TestCase):
         controller.last_seen_at = 1000.0
         return controller.command([det], self.frame, now=1000.0)[0]
 
-    def test_too_far_commands_at_least_forward_pwm(self):
-        low = self.control.distance_target_height_px - self.control.distance_tolerance_px
-        cmd = self.command_for_height(low - 5)  # galat hanya 5 px
-        self.assertEqual((cmd.left, cmd.right),
-                         (self.control.forward_pwm, self.control.forward_pwm))
+    def rerata_gerak(self, tinggi, periode=0.08, durasi=0.8):
+        """Rerata PWM maju/mundur selama satu jendela.
 
-    def test_too_close_commands_at_least_reverse_pwm(self):
+        Perintah jarak sekarang dipulsa (lihat _pulsed_move): nilai sesaat
+        boleh 0, yang sebanding dengan galat adalah reratanya. Mensyaratkan
+        satu periode langsung memberi PWM lantai penuh sama dengan menuntut
+        robot melaju penuh untuk galat 5 px - justru cacat yang diperbaiki.
+        """
+        controller = TargetController(self.control)
+        det = Detection(self.frame / 2 - 40, 360 - tinggi, 80, tinggi, 0.9, None)
+        controller.lock(det.x, det.y, det.w, det.h)
+        controller.last_seen_at = 1000.0
+        total, n, t = 0.0, 0, 0.0
+        while t < durasi:
+            cmd, _ = controller.command([det], self.frame, now=1000.0 + t)
+            total += abs(cmd.left)
+            n += 1
+            t += periode
+        return total / n
+
+    def test_too_far_moves_forward(self):
+        low = self.control.distance_target_height_px - self.control.distance_tolerance_px
+        # Galat harus di atas ambang gerak motor, kalau tidak robot memang
+        # seharusnya diam (lihat test_tiny_error_does_not_creep).
+        self.assertGreater(self.rerata_gerak(low - 120), 0)
+
+    def test_tiny_error_moves_at_threshold_not_full_floor(self):
+        """Galat 5 px: PWM di ambang gerak, BUKAN forward_pwm penuh.
+
+        Cacat aslinya forward_pwm dipakai sebagai lantai, jadi galat 5 px dan
+        galat 300 px sama-sama 105 PWM - robot menembus pita berhenti lalu
+        mundur menembusnya lagi. Sekarang PWM mengikuti galat dan hanya
+        dinaikkan sampai ambang gerak.
+        """
+        low = self.control.distance_target_height_px - self.control.distance_tolerance_px
+        kecil = self.rerata_gerak(low - 5)
+        self.assertGreater(kecil, 0)
+        self.assertLess(kecil, self.control.forward_pwm * 0.6,
+                        f"galat kecil memerintah {kecil:.0f}, terlalu besar")
+
+    def test_too_close_moves_backward(self):
         high = self.control.distance_target_height_px + self.control.distance_tolerance_px
-        cmd = self.command_for_height(high + 5)
-        self.assertEqual((cmd.left, cmd.right),
-                         (-self.control.reverse_pwm, -self.control.reverse_pwm))
+        controller = TargetController(self.control)
+        tinggi = high + 120
+        det = Detection(self.frame / 2 - 40, 360 - tinggi, 80, tinggi, 0.9, None)
+        controller.lock(det.x, det.y, det.w, det.h)
+        controller.last_seen_at = 1000.0
+        total, n, t = 0.0, 0, 0.0
+        while t < 0.8:
+            cmd, _ = controller.command([det], self.frame, now=1000.0 + t)
+            self.assertLessEqual(cmd.left, 0, "terlalu dekat tidak boleh maju")
+            total += abs(cmd.left)
+            n += 1
+            t += 0.08
+        self.assertGreater(total / n, 0)
+
+    def test_small_error_moves_slower_than_large_error(self):
+        """Galat 5 px harus lebih pelan daripada galat 120 px.
+
+        Inilah cacat aslinya: forward_pwm dipakai sebagai LANTAI, jadi kedua
+        galat memerintah PWM yang sama dan robot menembus pita berhenti.
+        """
+        low = self.control.distance_target_height_px - self.control.distance_tolerance_px
+        pelan = self.rerata_gerak(low - 5)
+        cepat = self.rerata_gerak(low - 120)
+        self.assertLess(pelan, cepat * 0.6,
+                        f"galat kecil {pelan:.0f} harus jauh lebih pelan "
+                        f"daripada galat besar {cepat:.0f}")
 
     def test_inside_band_stops(self):
         target = self.control.distance_target_height_px

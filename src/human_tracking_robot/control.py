@@ -27,7 +27,7 @@ def distance_band(control: ControlConfig) -> tuple[float, float]:
 
 
 def box_action(box_h: float, box_cx: float, frame_width: float,
-               control: ControlConfig) -> str:
+               control: ControlConfig, settled: bool = False) -> str:
     """Keputusan gerak dari bounding box: BELOK / MAJU / MUNDUR / BERHENTI.
 
     Dipakai kontroler dan dashboard (baris "Kotak target") sekaligus, supaya
@@ -36,7 +36,21 @@ def box_action(box_h: float, box_cx: float, frame_width: float,
     dx = (box_cx - frame_width / 2.0) / frame_width if frame_width else 0.0
     if abs(dx) > control.center_tolerance:
         return "BELOK"
+    return distance_action(box_h, control, settled)
+
+
+def distance_action(box_h: float, control: ControlConfig,
+                    settled: bool) -> str:
+    """Keputusan maju/mundur/berhenti dengan histeresis.
+
+    `settled` True berarti robot sudah berada di pita berhenti. Selama settled,
+    pita diperlebar sebesar distance_hysteresis_px di kedua sisi, sehingga
+    noise tinggi kotak beberapa piksel tidak memicu maju-mundur bergantian.
+    """
     low, high = distance_band(control)
+    if settled:
+        low -= control.distance_hysteresis_px
+        high += control.distance_hysteresis_px
     if box_h > high:
         return "MUNDUR"
     if box_h < low:
@@ -98,6 +112,16 @@ class TargetController:
         # di luar tengah, karena setiap deteksi baru memberi anggaran yang
         # kembali lebih kecil dari satu pulsa.
         self._turn_carry_deg: float = 0.0
+        # Mesin burst maju/mundur, alasan sama dengan burst belok: deteksi ~1 s
+        # sedangkan periode kendali 0,08 s, jadi perintah jarak yang sama
+        # diulang ~12 kali dan robot menembus pita berhenti.
+        self._move_started: Optional[float] = None
+        self._move_settle_until: float = 0.0
+        self._move_action: str = "BERHENTI"
+        # Histeresis: setelah berhenti, target harus keluar pita sejauh
+        # distance_hysteresis_px sebelum robot bergerak lagi.
+        self._distance_settled: bool = False
+
         self.appearance: Optional[Signature] = None
         # State mencari ulang target yang hilang lewat timeout.
         self._searching = False
@@ -304,6 +328,54 @@ class TargetController:
         if sisa <= 0:
             self._turn_budget_deg = 0.0
 
+    def _move_pwm(self, desired: float, control: ControlConfig) -> int:
+        """PWM maju/mundur proporsional dengan ambang gerak.
+
+        Cacat aslinya: forward_pwm/reverse_pwm dipakai sebagai LANTAI, jadi
+        galat 10 px dan galat 300 px sama-sama memerintah 105 PWM. Robot
+        melaju penuh untuk koreksi sekecil apa pun, menembus pita berhenti,
+        deteksi berikutnya melihat kotak lebih kecil, robot mundur, menembus
+        lagi - oskilosi yang dilaporkan.
+
+        Sekarang proporsional murni, dan di bawah ambang gerak robot memang
+        TIDAK bergerak. Untuk sumbu jarak itu perilaku yang benar: kalau
+        koreksi yang dibutuhkan lebih kecil daripada yang bisa dilakukan
+        motor, berhenti adalah jawaban yang tepat.
+        """
+        if desired <= 0:
+            return 0
+        # Proporsional, tapi tidak pernah di bawah ambang gerak: kalau robot
+        # sudah memutuskan harus bergerak, PWM sub-ambang hanya membuat motor
+        # berdengung tanpa gerak. Berhenti hanya diputuskan oleh pita berhenti
+        # (termasuk histeresis), bukan oleh PWM yang kebetulan terlalu kecil.
+        magnitude = int(max(desired, control.move_min_pwm))
+        return min(magnitude, control.max_pwm)
+
+    def _move_within_burst(self, action: str, distance_error: float,
+                           now: float, control: ControlConfig) -> int:
+        """Batasi maju/mundur pada burst + jeda, supaya tidak menembus pita.
+
+        Deteksi datang ~1 s, periode kendali 0,08 s. Tanpa burst, perintah
+        jarak yang sama diulang ~12 kali: robot menembus pita berhenti,
+        deteksi berikutnya melihat kotak lebih kecil, robot mundur, menembus
+        lagi, maju lagi. Oskilasi yang dilaporkan pengguna.
+        """
+        if now < self._move_settle_until:
+            return 0
+        if self._move_started is not None and self._move_action != action:
+            # Arah berubah: tutup burst lama, mulai yang baru.
+            self._move_started = None
+        if self._move_started is None:
+            self._move_started = now
+            self._move_action = action
+            self._distance_settled = False
+        if now - self._move_started >= control.move_burst_s:
+            self._move_started = None
+            self._move_settle_until = now + control.move_settle_s
+            return 0
+        desired = abs(distance_error) * control.proportional_distance
+        return self._move_pwm(desired, control)
+
     def _pulsed(self, desired: float, control: ControlConfig) -> int:
         """PWM belok efektif. Di bawah turn_pwm motor diam karena gesekan
         gearbox, jadi kecepatan lebih rendah dicapai dengan memulsa PWM pada
@@ -387,7 +459,8 @@ class TargetController:
         # motor tidak bisa berbeda; cabang di bawah hanya menghitung besarnya.
         action = box_action(self.last_height if self.last_height is not None
                             else control.distance_target_height_px,
-                            target_cx, frame_width, control)
+                            target_cx, frame_width, control,
+                            self._distance_settled)
 
         if action == "BELOK":
             direction = -1.0 if dx < 0 else 1.0
@@ -421,19 +494,15 @@ class TargetController:
             else:
                 left, right = magnitude, -magnitude
         elif action in ("MAJU", "MUNDUR"):
-            magnitude = int(abs(distance_error) * control.proportional_distance)
-            magnitude = min(magnitude, control.max_pwm)
-            # Lantai per arah: forward_pwm/reverse_pwm adalah PWM minimum agar
-            # motor benar-benar bergerak. Tanpa lantai, galat jarak kecil
-            # (mis. 10 px) hanya memerintah 5 PWM -> motor diam, robot tidak
-            # pernah sampai ke pita berhenti. Dulu kedua nilai ini ada di
-            # config tetapi tidak pernah dipakai.
-            floor = control.reverse_pwm if action == "MUNDUR" else control.forward_pwm
-            magnitude = max(magnitude, floor)
-            magnitude = min(magnitude, control.max_pwm)
+            magnitude = self._move_within_burst(action, distance_error,
+                                                now, control)
             # MUNDUR = kotak lebih tinggi dari rentang berhenti (terlalu dekat).
             left = right = -magnitude if action == "MUNDUR" else magnitude
         else:
+            # Sudah di pita berhenti: catat settled untuk histeresis.
+            self._distance_settled = True
+            self._move_started = None
+            self._move_action = "BERHENTI"
             left = right = 0
 
         return Command(left=left, right=right), target

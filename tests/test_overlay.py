@@ -91,18 +91,24 @@ class BoxActionTest(unittest.TestCase):
     def test_overlay_label_matches_controller_command(self):
         # Label BERHENTI harus berarti motor benar-benar nol, dst.
         from human_tracking_robot.control import TargetController
-        for h, expected in ((200, "MAJU"), (300, "BERHENTI"), (345, "MUNDUR")):
+        for h, expected in ((160, "MAJU"), (300, "BERHENTI"), (345, "MUNDUR")):
             ctrl = TargetController(self.control)
             det = Detection(self.CX - 40, 20, 80, h, 0.9)
             ctrl.lock(det.x, det.y, det.w, det.h)
-            cmd, _ = ctrl.command([det], int(self.W))
+            # Perintah jarak dipulsa dan dibatasi burst, jadi satu periode bisa
+            # nol. Yang harus cocok dengan label adalah arah gerak sepanjang
+            # beberapa periode, bukan nilai sesaat.
+            arah = set()
+            for i in range(12):
+                cmd, _ = ctrl.command([det], int(self.W), now=1000.0 + i * 0.08)
+                arah.add(0 if cmd.left == 0 else (1 if cmd.left > 0 else -1))
             self.assertEqual(self.action(h), expected)
             if expected == "BERHENTI":
-                self.assertEqual((cmd.left, cmd.right), (0, 0))
+                self.assertEqual(arah, {0})
             elif expected == "MAJU":
-                self.assertTrue(cmd.left > 0 and cmd.right > 0)
+                self.assertTrue(arah <= {0, 1} and 1 in arah)
             else:
-                self.assertTrue(cmd.left < 0 and cmd.right < 0)
+                self.assertTrue(arah <= {0, -1} and -1 in arah)
 
 
 class DrawTest(unittest.TestCase):

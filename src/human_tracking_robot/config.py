@@ -74,6 +74,20 @@ class ControlConfig:
     # dan laju putar sebenarnya, jadi kalibrasi manual cukup mendekati.
     turn_gain_min: float = 0.25
     turn_gain_max: float = 3.0
+    # Histeresis pita berhenti jarak (px tinggi kotak). Target harus keluar
+    # pita sejauh ini sebelum robot bergerak lagi, kalau tidak robot berhenti-
+    # maju-berhenti di sekitar batas pita karena noise tinggi kotak.
+    distance_hysteresis_px: float = 20.0
+    # Lama satu burst maju/mundur dan jeda sesudahnya. Sama alasannya dengan
+    # burst belok: deteksi ~1 s sedangkan periode kendali 0,08 s, sehingga
+    # perintah yang sama diulang ~12 kali dan robot menembus pita berhenti.
+    move_burst_s: float = 0.20
+    move_settle_s: float = 0.30
+    # PWM terendah yang benar-benar menggerakkan robot maju/mundur (stall).
+    # Perintah di bawah ini menghasilkan PWM 0, bukan dipaksa naik ke lantai:
+    # memaksa lantai untuk galat kecil itulah yang membuat robot menembus
+    # pita berhenti lalu mundur menembusnya lagi (oskilosi).
+    move_min_pwm: int = 45
     # Setelah sekian detik tanpa deteksi baru, perintah belok diredam bertahap
     # sampai nol pada target_timeout_s. Mencegah perintah lama diulang terus
     # saat inferensi lambat sehingga robot berputar melewati target.

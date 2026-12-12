@@ -48,7 +48,14 @@ control:
   # dengan search_pwm ke sisi terakhir target terlihat. Gerbang penampilan
   # menolak orang lain; lewat search_timeout_s robot menyerah & lepas lock.
   search_pwm: 55
-  search_timeout_s: 8.0
+  # Mencari target TIDAK berputar terus: berputar sambil kamera bergerak
+  # membuat gambar blur, model tidak menemukan apa pun, jadi robot berputar
+  # makin cepat dan makin buta. Putar 0,30 s lalu diam 0,70 s - duty 30%,
+  # rerata putar ~17 PWM, dan setiap jeda pasti ada frame tajam.
+  search_burst_s: 0.30
+  search_settle_s: 0.70
+  # Sapuan penuh 360 derajat pada duty 30% butuh ~20 detik, bukan 8.
+  search_timeout_s: 20.0
   control_period_s: 0.08
   center_tolerance: 0.10
   # Jarak dinilai dari TINGGI bounding box target di frame kerja

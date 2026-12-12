@@ -97,7 +97,20 @@ class ControlConfig:
     # Mencari ulang target yang hilang: berputar di tempat dengan PWM pelan
     # ke sisi terakhir target terlihat, dibatasi waktu supaya tidak muter terus.
     search_pwm: int = 55
-    search_timeout_s: float = 8.0
+    search_timeout_s: float = 20.0
+    # Mencari target yang hilang tidak boleh berputar terus-menerus: kamera
+    # bergerak => gambar blur => model tidak menemukan apa pun, jadi robot
+    # berputar makin cepat tanpa henti. Putar sebentar, lalu DIAM cukup lama
+    # supaya setidaknya satu frame tajam sempat diproses (inferensi ~1 s di
+    # Pi 3B+). Rerata kecepatan putar jadi jauh lebih rendah daripada
+    # search_pwm, tapi setiap putaran pasti menghasilkan frame yang bisa
+    # dipakai.
+    # Siklus 1,0 detik: putar 0,30 detik, diam 0,70 detik. Duty 30% dari
+    # search_pwm, jadi putaran lambat tapi setiap jeda pasti menghasilkan
+    # frame tajam. Dengan 30% x 55 PWM kira-kira 16 derajat per detik,
+    # sapuan penuh 360 derajat butuh ~22 detik -> search_timeout_s 20.
+    search_burst_s: float = 0.30
+    search_settle_s: float = 0.70
 
 
 @dataclass

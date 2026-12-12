@@ -632,6 +632,24 @@ motor ditentukan oleh hardware motor/driver, bukan dipaksakan oleh software.
 Jangan langsung menjalankan robot sebelum mengukur arus stall dan memantau suhu
 driver.
 
+### Setelan mencari target yang hilang
+
+```yaml
+search_pwm: 55         # PWM putar saat menyapu
+search_burst_s: 0.30   # lama satu sapuan
+search_settle_s: 0.70  # jeda diam sesudahnya
+search_timeout_s: 20.0 # menyerah & lepas lock
+```
+
+Berputar terus-menerus saat mencari adalah kesalahan: kamera ikut bergerak,
+gambar blur, model tidak menemukan apa pun, robot berputar makin cepat dan
+makin buta. Sekarang putar 0,30 s lalu **wajib diam 0,70 s** (duty 30%),
+supaya setiap siklus menghasilkan setidaknya satu frame tajam. Pada
+`search_pwm` 55, rerata putar turun ke ~17 PWM.
+
+Kalau robot terlalu lama menyapu, naikkan `search_burst_s` - jangan
+`search_pwm`, karena itu memblur kamera lagi.
+
 ### Setelan maju/mundur
 
 ```yaml

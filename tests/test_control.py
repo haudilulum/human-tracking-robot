@@ -457,7 +457,9 @@ class TestSearchLostTarget(unittest.TestCase):
         self.control = load_config(CONFIG_PATH).control
         # Pastikan setelan search ada di config repo.
         self.control.search_pwm = 55
-        self.control.search_timeout_s = 8.0
+        self.control.search_timeout_s = 20.0
+        self.control.search_burst_s = 0.30
+        self.control.search_settle_s = 0.70
 
     def make_locked(self, cx_px):
         """Lock target sintetis; frame 480 lebar, terakhir terlihat di t=0."""
@@ -483,6 +485,37 @@ class TestSearchLostTarget(unittest.TestCase):
         cmd, _ = controller.command([], 480, now=3.0)
         self.assertEqual((cmd.left, cmd.right), (55, -55))
 
+    def test_search_pauses_so_camera_can_focus(self):
+        """Cari target = putar berhenti-berhenti, bukan berputar terus.
+
+        Berputar tanpa jeda membuat gambar blur sehingga model tidak
+        menemukan target sama sekali; robot berputar makin cepat dan makin
+        buta. Setiap siklus harus punya jeda diam yang cukup lama untuk satu
+        frame inferensi.
+        """
+        controller = self.make_locked(120)
+        perintah = []
+        t = 3.0
+        while t < 3.0 + 2.0:
+            cmd, _ = controller.command([], 480, now=t)
+            perintah.append((round(t - 3.0, 2), cmd.left))
+            t += 0.08
+        diam = [l for _, l in perintah if l == 0]
+        putar = [l for _, l in perintah if l != 0]
+        self.assertTrue(diam, "harus ada jeda diam saat mencari")
+        self.assertTrue(putar, "harus tetap berputar untuk menyapu")
+        # Jeda harus mendominasi: kamera butuh ~1 s per frame.
+        self.assertGreater(len(diam), len(putar),
+                           "jeda diam harus lebih panjang daripada putaran")
+        # Tidak boleh berputar terus tanpa jeda sama sekali.
+        beruntun = 0
+        maks = 0
+        for _, l in perintah:
+            beruntun = beruntun + 1 if l != 0 else 0
+            maks = max(maks, beruntun)
+        self.assertLessEqual(maks * 0.08, self.control.search_burst_s + 0.09,
+                             "putaran tidak boleh lebih lama dari satu burst")
+
     def test_reacquires_person_with_matching_appearance(self):
         controller = self.make_locked(120)
         controller.command([], 480, now=0.0)
@@ -505,14 +538,17 @@ class TestSearchLostTarget(unittest.TestCase):
         controller.appearance = hist
         controller.command([], 480, now=3.0)
         other = Detection(140, 20, 80, 300, 0.9, tuple([0.0] * 32))
+        # Cari target berputar berhenti-berhenti, jadi periode ini bisa
+        # jatuh pada jeda diam. Yang penting masih dalam mode mencari.
         cmd, chosen = controller.command([other], 480, now=3.5)
         self.assertIsNone(chosen)
-        self.assertEqual((cmd.left, cmd.right), (-55, 55))  # tetap mencari
+        self.assertTrue(controller.is_searching())
 
     def test_search_times_out_and_gives_up(self):
         controller = self.make_locked(120)
         controller.command([], 480, now=0.0)
-        cmd, _ = controller.command([], 480, now=0.0 + 2.5 + 8.5)
+        batas = self.control.target_timeout_s + self.control.search_timeout_s
+        cmd, _ = controller.command([], 480, now=batas + 0.5)
         self.assertEqual((cmd.left, cmd.right), (0, 0))
         self.assertFalse(controller.is_searching())
         self.assertFalse(controller.is_locked())  # target dilepas

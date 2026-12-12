@@ -126,6 +126,11 @@ class TargetController:
         # State mencari ulang target yang hilang lewat timeout.
         self._searching = False
         self._search_dir = 1  # -1 = putar kiri, +1 = putar kanan
+        # Mesin burst pencarian: putar sebentar, diam lama supaya kamera
+        # sempat menghasilkan frame tajam. Berputar terus membuat gambar blur
+        # dan model tidak pernah menemukan target.
+        self._search_started: Optional[float] = None
+        self._search_settle_until: float = 0.0
 
     def lock(self, x: float, y: float, w: float, h: float,
              hist: Optional[Sequence[float]] = None) -> None:
@@ -413,6 +418,23 @@ class TargetController:
             # Mulai dari sisi terakhir target terlihat.
             self._search_dir = -1 if cx < frame_width / 2.0 else 1
             self._searching = True
+            self._search_started = None
+            self._search_settle_until = 0.0
+
+        # Putar berhenti-berhenti, bukan terus-menerus. Berputar tanpa jeda
+        # membuat gambar blur sehingga model tidak menemukan target sama
+        # sekali: robot berputar makin cepat dan makin buta.
+        if now < self._search_settle_until:
+            return Command()
+        if self._search_started is None:
+            self._search_started = now
+        if now - self._search_started >= control.search_burst_s:
+            self._search_started = None
+            self._search_settle_until = now + control.search_settle_s
+            return Command()
+
+        # Putar pelan, di bawah search_pwm bila itu terlalu cepat untuk
+        # menghasilkan frame yang bisa dipakai.
         if self._search_dir < 0:
             return Command(-control.search_pwm, control.search_pwm)
         return Command(control.search_pwm, -control.search_pwm)

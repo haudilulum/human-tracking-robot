@@ -559,10 +559,19 @@ komentar di `config.yaml`).
 
 - `target_x` di kiri frame: robot berbelok kiri.
 - `target_x` di kanan frame: robot berbelok kanan.
-- Target terlalu kecil: robot maju mendekat.
-- Target terlalu besar: robot mundur menjauh.
-- Target berada dalam toleransi tengah: robot berhenti atau bergerak lurus sesuai error jarak.
-- Tidak ada target yang cocok selama `target_timeout_s`: motor berhenti.
+- Target terlalu kecil: robot maju dengan PWM minimal `forward_pwm`.
+- Target terlalu besar: robot mundur dengan PWM minimal `reverse_pwm`.
+- Target berada dalam toleransi tengah: motor berhenti (0 PWM).
+- Gerak maju/mundur proporsional terhadap galat jarak, tetapi tidak pernah di
+  bawah lantai `forward_pwm`/`reverse_pwm` — di bawah itu motor tidak bergerak
+  sama sekali, sehingga galat kecil akan membuat robot diam di tempat.
+- PWM belok ditahan minimal `turn_pwm` selama galat arah masih di luar
+  `center_tolerance`, lalu diredam bertahap setelah data deteksi lebih tua dari
+  `stale_turn_s` dan habis tepat di `target_timeout_s`. Tanpa redaman, satu
+  perintah belok diulang ~13 kali selama satu selang inferensi dan robot
+  menyeberang melewati target.
+- Tidak ada target yang cocok selama `target_timeout_s`: motor berputar mencari
+  (`search_pwm`), lalu berhenti total setelah `search_timeout_s`.
 - Kamera berhenti mengirim frame lebih lama dari `target_timeout_s`: deteksi
   dianggap kosong dan motor berhenti (watchdog frame, bukan watchdog perintah).
 
@@ -582,7 +591,7 @@ driver.
 ### Setelan khusus mesin (`config.local.yaml`)
 
 `config.yaml` yang di-track sekarang sudah berisi setelan Pi 3B+ (model 320,
-`target_timeout_s` 2,5 s), jadi board itu tidak perlu overlay lagi. Pakai
+`target_timeout_s` 1,5 s), jadi board itu tidak perlu overlay lagi. Pakai
 `config.local.yaml` hanya untuk nilai yang khusus satu unit dan tidak boleh ikut
 ter-commit atau tertimpa, misalnya hasil kalibrasi PWM:
 

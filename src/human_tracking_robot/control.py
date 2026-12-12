@@ -236,6 +236,14 @@ class TargetController:
         elif action in ("MAJU", "MUNDUR"):
             magnitude = int(abs(distance_error) * control.proportional_distance)
             magnitude = min(magnitude, control.max_pwm)
+            # Lantai per arah: forward_pwm/reverse_pwm adalah PWM minimum agar
+            # motor benar-benar bergerak. Tanpa lantai, galat jarak kecil
+            # (mis. 10 px) hanya memerintah 5 PWM -> motor diam, robot tidak
+            # pernah sampai ke pita berhenti. Dulu kedua nilai ini ada di
+            # config tetapi tidak pernah dipakai.
+            floor = control.reverse_pwm if action == "MUNDUR" else control.forward_pwm
+            magnitude = max(magnitude, floor)
+            magnitude = min(magnitude, control.max_pwm)
             # MUNDUR = kotak lebih tinggi dari rentang berhenti (terlalu dekat).
             left = right = -magnitude if action == "MUNDUR" else magnitude
         else:

@@ -343,5 +343,48 @@ class TestSearchLostTarget(unittest.TestCase):
         controller.unlock()
         self.assertFalse(controller.is_searching())
 
+
+class TestDistanceFloor(unittest.TestCase):
+    """Maju/mundur harus punya lantai PWM, bukan proporsional murni.
+
+    Sebelum diperbaiki, galat jarak 10 px hanya memerintah 5 PWM sehingga
+    motor diam dan robot tidak pernah sampai ke pita berhenti. forward_pwm
+    dan reverse_pwm sudah ada di config tetapi tidak pernah dipakai.
+    """
+
+    def setUp(self):
+        self.control = load_config(CONFIG_PATH).control
+        self.frame = 480
+
+    def command_for_height(self, tinggi):
+        controller = TargetController(self.control)
+        det = Detection(self.frame / 2 - 40, 360 - tinggi, 80, tinggi, 0.9, None)
+        controller.lock(det.x, det.y, det.w, det.h)
+        controller.last_seen_at = 1000.0
+        return controller.command([det], self.frame, now=1000.0)[0]
+
+    def test_too_far_commands_at_least_forward_pwm(self):
+        low = self.control.distance_target_height_px - self.control.distance_tolerance_px
+        cmd = self.command_for_height(low - 5)  # galat hanya 5 px
+        self.assertEqual((cmd.left, cmd.right),
+                         (self.control.forward_pwm, self.control.forward_pwm))
+
+    def test_too_close_commands_at_least_reverse_pwm(self):
+        high = self.control.distance_target_height_px + self.control.distance_tolerance_px
+        cmd = self.command_for_height(high + 5)
+        self.assertEqual((cmd.left, cmd.right),
+                         (-self.control.reverse_pwm, -self.control.reverse_pwm))
+
+    def test_inside_band_stops(self):
+        target = self.control.distance_target_height_px
+        cmd = self.command_for_height(target)
+        self.assertEqual((cmd.left, cmd.right), (0, 0))
+
+    def test_floor_never_exceeds_max_pwm(self):
+        low = self.control.distance_target_height_px - self.control.distance_tolerance_px
+        cmd = self.command_for_height(max(low - 1, 1))
+        self.assertLessEqual(abs(cmd.left), self.control.max_pwm)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

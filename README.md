@@ -573,6 +573,17 @@ komentar di `config.yaml`).
   — batas belok dipisah dari `max_pwm` (180) yang berlaku untuk maju/mundur.
   Dengan satu batas bersama, target di tepi frame memerintah 126-180 PWM dan
   robot berputar lebih cepat daripada laju deteksi.
+- **Burst + jeda + gain belajar.** Belok dijalankan dalam burst 0,20 s, lalu
+  robot diam 0,30 s (`turn_settle_s`) supaya kamera sempat memperbarui posisi
+  target. Tanpa jeda itu, sudut yang benar-benar ditempuh tidak pernah
+  terukur dan koreksi berikutnya menumpuk di atas yang belum selesai. Setiap
+  burst yang selesai membandingkan sudut perkiraan dengan pergeseran target
+  nyata, lalu gain belajar (`turn_gain_min` 0,25 sampai `turn_gain_max` 3,0)
+  menyesuaikan diri. Artinya `deg_per_pwm` tidak perlu tepat - cukup mendekati.
+- **Butir pulsa terhalus.** Satu pulsa lantai 40 selama 0,08 s menempuh ~8
+  derajat pada laju putar nyata 2,5x. Kalau sisa anggaran lebih kecil dari
+  itu, pulsa tidak diberikan dan sisanya ditabung ke deteksi berikutnya.
+  Tanpa tabungan, robot berhenti permanen beberapa derajat di luar tengah.
 - **Anggaran sudut putar.** Perintah belok dihitung dari satu deteksi, lalu
   dulu diulang tiap periode kendali (0,08 s) sampai deteksi berikutnya tiba
   (~1 s) — 12 kali perintah yang sama, menyapu 25-30 derajat, padahal target
@@ -620,6 +631,20 @@ PWM yang diperintahkan oleh kontroler dipakai apa adanya oleh driver; deadband
 motor ditentukan oleh hardware motor/driver, bukan dipaksakan oleh software.
 Jangan langsung menjalankan robot sebelum mengukur arus stall dan memantau suhu
 driver.
+
+### Setelan burst belok
+
+```yaml
+turn_burst_s: 0.20    # lama satu burst belok
+turn_settle_s: 0.30   # jeda wajib sesudahnya, kamera memperbarui posisi
+turn_gain_min: 0.25   # batas bawah gain belajar
+turn_gain_max: 3.0    # batas atas
+```
+
+Kalau robot terlihat ragu (belok-diam-belok-diam) terlalu sering, naikkan
+`turn_burst_s` sedikit. Kalau masih menyapu lewat, turunkan `turn_burst_s` -
+bukan `turn_pwm`. Jangan turunkan `turn_settle_s` di bawah 0,25 s: kamera dan
+pelacakan optik butuh waktu itu untuk memberi posisi target yang sudah benar.
 
 ### Kalibrasi dua parameter putar
 

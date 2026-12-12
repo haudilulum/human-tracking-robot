@@ -35,7 +35,6 @@ from human_tracking_robot.config import load_config  # noqa: E402
 # Waktu inferensi terukur di Pi 3B+ (4 thread OpenCV) -> timeout 1,5x.
 MEASURED = {
     320: (1.03, 1.5),  # default repo
-    416: (1.30, 2.0),
     640: (4.10, 6.0),
 }
 MODEL_KEYS = ("model_path", "input_width", "input_height")
@@ -73,7 +72,7 @@ def show_effective(config_path: Path) -> None:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Pindah ukuran model deteksi")
     parser.add_argument("imgsz", nargs="?", type=int, choices=sorted(MEASURED),
-                        help="Ukuran input model (320/416/640)")
+                        help="Ukuran input model (320/640)")
     parser.add_argument("--show", action="store_true", help="Cetak setelan efektif")
     parser.add_argument("--reset", action="store_true",
                         help="Hapus override ukuran model dari config.local.yaml")
@@ -110,7 +109,7 @@ def main(argv=None) -> int:
         return 0
 
     if args.imgsz is None:
-        parser.error("berikan ukuran (320/416/640), atau --show / --reset")
+        parser.error("berikan ukuran (320/640), atau --show / --reset")
 
     imgsz = args.imgsz
     model = model_file(imgsz)

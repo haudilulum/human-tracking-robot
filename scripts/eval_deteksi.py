@@ -252,7 +252,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Evaluasi deteksi per skenario (Tabel 4.3)")
     ap.add_argument("--sesi", nargs="+", default=list(SESI))
     ap.add_argument("--iou", type=float, default=0.5)
-    ap.add_argument("--imgsz", type=int, choices=[320, 416, 640], default=None,
+    ap.add_argument("--imgsz", type=int, choices=[320, 640], default=None,
                     help="model ukuran lain dari models/ (default: config)")
     ap.add_argument("--out", default=str(ROOT / "data" / "eval"))
     ap.add_argument("--frame", default=str(ROOT / "data" / "frame"),

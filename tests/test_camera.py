@@ -69,7 +69,10 @@ class CaptureIndependentOfInferenceTest(unittest.TestCase):
             service._tick()
             elapsed = time.monotonic() - start
 
-        self.assertLess(elapsed, 0.15, "capture tidak boleh menunggu inferensi")
+        # Ambang relatif: capture harus jauh lebih cepat daripada inferensi.
+        # Ambang absolut (0,15 s) rapuh saat mesin sibuk — pengambilan frame
+        # sendiri bisa melewatinya tanpa ada regresi.
+        self.assertLess(elapsed, detector.delay, "capture tidak boleh menunggu inferensi")
         self.assertEqual(detector.calls, 0, "tick tidak memanggil detektor")
         self.assertIsNotNone(service._latest_frame)
 

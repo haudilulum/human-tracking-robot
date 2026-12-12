@@ -238,11 +238,25 @@ class TestTurnMagnitude(unittest.TestCase):
         controller.last_seen_at = 1000.0
         return controller, det
 
+    def tempt_rerata(self, dx, periode=0.08, durasi=1.0):
+        """Rerata PWM belok atas beberapa periode kendali.
+
+        Di bawah turn_pwm perintah dipulsa (PWM lantai menyala-mati), jadi satu
+        cuplikan bisa bernilai 0. Yang menentukan kecepatan putar adalah rerata.
+        """
+        controller, det = self.lock_at(dx)
+        total, n, t = 0.0, 0, 0.0
+        while t < durasi:
+            cmd, _ = controller.command([det], 480, now=1000.0 + t)
+            total += abs(cmd.left)
+            n += 1
+            t += periode
+        return total / n
+
     def test_small_error_does_not_command_large_pwm(self):
-        controller, det = self.lock_at(0.11)
-        cmd, _ = controller.command([det], 480, now=1000.0)
-        self.assertLessEqual(abs(cmd.left), self.control.turn_pwm * 2)
-        self.assertGreater(abs(cmd.left), 0)  # tetap bergerak, bukan nol
+        rerata = self.tempt_rerata(0.11)
+        self.assertLessEqual(rerata, self.control.turn_pwm)
+        self.assertGreater(rerata, 0)  # tetap bergerak, bukan nol
 
     def test_pwm_grows_with_error(self):
         kecil, d1 = self.lock_at(0.20)
@@ -271,16 +285,67 @@ class TestTurnMagnitude(unittest.TestCase):
             self.assertLessEqual(abs(cmd.left), self.control.turn_max_pwm,
                                  f"dx={dx} memberi {cmd.left} PWM")
 
+    def test_sub_floor_turn_uses_pulses_not_slower_pwm(self):
+        """Di bawah lantai, PWM dipulsa — bukan diturunkan di bawah stall.
+
+        Lantai 40 ada karena motor diam di bawahnya (gesekan gearbox). Kalau
+        permintaan kecil dikirim sebagai PWM 9, motor tidak bergerak sama
+        sekali. Jadi PWM yang keluar harus 0 atau tepat 40, dan reratanya
+        sebanding dengan galat.
+        """
+        controller, det = self.lock_at(0.11)
+        total, n, t = 0.0, 0, 0.0
+        nilai = []
+        while t < 1.0:
+            cmd, _ = controller.command([det], 480, now=1000.0 + t)
+            nilai.append(abs(cmd.left))
+            total += abs(cmd.left)
+            n += 1
+            t += 0.08
+        # Setiap pulsa harus tepat lantai atau nol, tidak ada nilai di antaranya.
+        for v in nilai:
+            self.assertIn(v, (0, self.control.turn_pwm),
+                          f"PWM {v} tidak di atas stall dan tidak nol")
+        rerata = total / n
+        self.assertGreater(rerata, 0)
+        self.assertLess(rerata, self.control.turn_pwm,
+                        "galat kecil harus lebih lambat dari lantai")
+
     def test_stale_data_fades_turn(self):
-        controller, det = self.lock_at(0.45)
-        awal, _ = controller.command([det], 480, now=1000.0)
-        # Tanpa deteksi baru: perintah melemah bertahap, bukan tetap. Titik
-        # ukur dihitung dari config supaya tidak patah saat timeout berubah.
-        t = controller.control.target_timeout_s
-        tengah, _ = controller.command([], 480, now=1000.0 + t * 0.75)
-        akhir, _ = controller.command([], 480, now=1000.0 + t * 0.97)
-        self.assertLess(abs(tengah.left), abs(awal.left))
-        self.assertLess(abs(akhir.left), abs(tengah.left))
+        """Tanpa deteksi baru, perintah belok melemah bertahap sampai nol.
+
+        Diukur sebagai rerata beberapa periode: pemulsaan membuat nilai sesaat
+        bisa 0 walau rata-ratanya belum nol.
+        """
+        def rerata_pada(umur):
+            controller, _ = self.lock_at(0.45)
+            det = Detection(240 + 0.45 * 480 - 40, 20, 80,
+                            self.control.distance_target_height_px, 0.9, None)
+            total, n = 0.0, 0
+            # Deteksi baru di awal, lalu tidak ada lagi: umur naik tiap periode.
+            controller.command([det], 480, now=1000.0)
+            t = 1000.0 + umur
+            # Tiga sampel (0,24 s) supaya seluruh jendela tetap di bawah
+            # target_timeout_s; lewat dari itu kontroler masuk mode mencari
+            # target dan PWM yang terukur bukan lagi perintah belok.
+            for _ in range(3):
+                cmd, _ = controller.command([], 480, now=t)
+                total += abs(cmd.left)
+                n += 1
+                t += 0.08
+            return total / n
+
+        # Titik ukur dijaga di dalam jendela redaman dan di bawah
+        # target_timeout_s, supaya yang terukur memang perintah belok, bukan
+        # PWM berputar mencari target yang aktif setelah data dianggap hilang.
+        stale = self.control.stale_turn_s
+        timeout = self.control.target_timeout_s
+        awal = rerata_pada(stale * 0.5)
+        tengah = rerata_pada(stale + (timeout - stale) * 0.4)
+        akhir = rerata_pada(timeout - 0.35)
+        self.assertGreater(awal, 0)
+        self.assertLess(tengah, awal)
+        self.assertLess(akhir, tengah)
 
 
 class TestSearchLostTarget(unittest.TestCase):

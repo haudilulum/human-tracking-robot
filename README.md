@@ -569,11 +569,22 @@ komentar di `config.yaml`).
 - Gerak maju/mundur proporsional terhadap galat jarak, tetapi tidak pernah di
   bawah lantai `forward_pwm`/`reverse_pwm` — di bawah itu motor tidak bergerak
   sama sekali, sehingga galat kecil akan membuat robot diam di tempat.
-- PWM belok = `|dx| * proportional_turn` (110), ditahan minimal `turn_pwm`
-  (40) dan dibatasi `turn_max_pwm` (80) — batas belok dipisah dari `max_pwm`
-  (180) yang berlaku untuk maju/mundur. Dengan satu batas bersama, target di
-  tepi frame memerintah 126-180 PWM dan robot berputar lebih cepat daripada
-  laju deteksi.
+- PWM belok = `|dx| * proportional_turn` (110), dibatasi `turn_max_pwm` (80)
+  — batas belok dipisah dari `max_pwm` (180) yang berlaku untuk maju/mundur.
+  Dengan satu batas bersama, target di tepi frame memerintah 126-180 PWM dan
+  robot berputar lebih cepat daripada laju deteksi.
+- Di bawah `turn_pwm` (40) motor diam (gesekan gearbox), jadi kecepatan lebih
+  rendah dicapai dengan **memulsa** PWM 40, bukan menurunkan PWM ke nilai
+  sub-stall yang tidak menggerakkan apa pun. Rerata PWM mengikuti galat arah:
+
+  | dx | rerata | puncak |
+  |----|--------|--------|
+  | 0,11 | 9 | 40 |
+  | 0,20 | 22 | 40 |
+  | 0,30 | 31 | 40 |
+  | 0,50 | 55 | 55 |
+  | 0,70 | 77 | 77 |
+  | 1,00 | 80 | 80 |
 - Perintah belok diredam bertahap setelah data deteksi lebih tua dari
   `stale_turn_s` (0,25 s) dan habis tepat di `target_timeout_s`. Tanpa redaman,
   satu perintah belok diulang ~13 kali selama satu selang inferensi dan robot

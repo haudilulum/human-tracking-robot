@@ -68,6 +68,9 @@ class TargetController:
         self.locked_box: Optional[tuple[float, float, float, float]] = None
         self.last_seen_at: float = 0.0
         self.last_height: Optional[float] = None
+        # Akumulator pulsa belok (lihat _pulsed). Nilai 0..1 menyatakan sisa
+        # jatah "on" yang belum diberikan.
+        self._pulse_acc: float = 0.0
         self.appearance: Optional[Signature] = None
         # State mencari ulang target yang hilang lewat timeout.
         self._searching = False
@@ -149,6 +152,29 @@ class TargetController:
                 best, best_sim = det, similarity
         return best
 
+    def _pulsed(self, desired: float, control: ControlConfig) -> int:
+        """PWM belok efektif. Di bawah turn_pwm motor diam karena gesekan
+        gearbox, jadi kecepatan lebih rendah dicapai dengan memulsa PWM pada
+        lantai, bukan dengan menurunkan PWM.
+
+        Akumulator menambah duty setiap periode kendali; bila mencapai 1,
+        PWM lantai diberikan satu periode dan akumulator dikurangi 1. Rerata
+        PWM karena itu tepat sebanding dengan `desired`, sementara setiap
+        pulsa yang keluar selalu di atas stall.
+        """
+        floor = control.turn_pwm
+        if desired <= 0:
+            self._pulse_acc = 0.0
+            return 0
+        if desired >= floor:
+            self._pulse_acc = 0.0
+            return int(desired)
+        self._pulse_acc += desired / floor
+        if self._pulse_acc >= 1.0:
+            self._pulse_acc -= 1.0
+            return floor
+        return 0
+
     def _search_command(self, now: float, frame_width: int) -> Command:
         """Putar di tempat mencari target; berhenti total saat waktu habis."""
         control = self.control
@@ -217,13 +243,12 @@ class TargetController:
             # agar motor benar-benar bergerak (di bawah itu motor diam), bukan
             # tambahan tetap — tambahan tetap membuat galat 0,11 langsung
             # memerintah ~100 PWM dan robot menyeberang melewati target.
-            magnitude = int(abs(dx) * control.proportional_turn)
-            magnitude = max(magnitude, control.turn_pwm)
+            desired = abs(dx) * control.proportional_turn
             # Belok dibatasi turn_max_pwm, BUKAN max_pwm. Dengan max_pwm 180,
             # target di tepi frame (dx 0.7) memerintah 126 PWM; robot berputar
             # begitu cepat sehingga target keluar bidang pandang sebelum
             # koreksi berikutnya datang (inferensi ~1 s), lalu hilang.
-            magnitude = min(magnitude, control.turn_max_pwm)
+            desired = min(desired, float(control.turn_max_pwm))
             # Data deteksi yang menua tidak boleh dipakai terus-menerus: dengan
             # inferensi ~1,75 s, perintah yang sama diulang puluhan kali dan
             # robot berputar jauh melewati target. Redam perlahan setelah
@@ -232,7 +257,10 @@ class TargetController:
             if age > control.stale_turn_s:
                 span = max(control.target_timeout_s - control.stale_turn_s, 1e-3)
                 fade = 1.0 - (age - control.stale_turn_s) / span
-                magnitude = int(magnitude * max(0.0, min(1.0, fade)))
+                desired *= max(0.0, min(1.0, fade))
+            # Di bawah lantai motor diam, jadi kecepatan rendah dicapai lewat
+            # pulsa — bukan dengan PWM sub-stall yang tidak menggerakkan apa pun.
+            magnitude = self._pulsed(desired, control)
             if direction < 0:
                 left, right = -magnitude, magnitude
             else:

@@ -63,6 +63,17 @@ class ControlConfig:
     # berbelok begitu sudut yang dibutuhkan sudah tercapai - bukan terus
     # berbelok sampai deteksi berikutnya tiba.
     deg_per_pwm: float = 1.0
+    # Belok dilakukan dalam burst pendek, lalu robot WAJIB diam selama
+    # turn_settle_s supaya kamera dan pelacakan optik sempat memperbarui posisi
+    # target. Tanpa jeda ini sudut yang benar-benar ditempuh tidak pernah
+    # terukur, dan koreksi berikutnya menumpuk di atas koreksi yang belum
+    # selesai - itu sumber overshoot.
+    turn_burst_s: float = 0.20
+    turn_settle_s: float = 0.30
+    # Batas gain belajar. Gain menyesuaikan selisih antara deg_per_pwm tertulis
+    # dan laju putar sebenarnya, jadi kalibrasi manual cukup mendekati.
+    turn_gain_min: float = 0.25
+    turn_gain_max: float = 3.0
     # Setelah sekian detik tanpa deteksi baru, perintah belok diredam bertahap
     # sampai nol pada target_timeout_s. Mencegah perintah lama diulang terus
     # saat inferensi lambat sehingga robot berputar melewati target.

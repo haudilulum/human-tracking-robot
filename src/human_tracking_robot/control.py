@@ -83,6 +83,21 @@ class TargetController:
         # diisi ulang bila dx berubah berarti; kotak yang digeser optical flow
         # tiap frame tidak dihitung sebagai koreksi baru.
         self._budget_dx: Optional[float] = None
+        # Mesin burst belok: burst pendek -> diam (settle) -> ukur ulang.
+        self._burst_started: Optional[float] = None
+        self._settle_until: float = 0.0
+        # Gain belajar: rasio laju putar sebenarnya terhadap deg_per_pwm
+        # tertulis. Diperbarui tiap kali satu burst selesai dan sudutnya bisa
+        # diukur dari pergeseran target. Mulai 1.0 = percaya nilai config.
+        self._turn_gain: float = 1.0
+        # Sudut yang sudah ditempuh burst berjalan (derajat, estimasi).
+        self._burst_deg: float = 0.0
+        self._burst_dx0: Optional[float] = None
+        # Sisa anggaran yang lebih kecil dari satu pulsa. Tidak dibuang, tapi
+        # ditabung: tanpa tabungan ini robot berhenti permanen beberapa derajat
+        # di luar tengah, karena setiap deteksi baru memberi anggaran yang
+        # kembali lebih kecil dari satu pulsa.
+        self._turn_carry_deg: float = 0.0
         self.appearance: Optional[Signature] = None
         # State mencari ulang target yang hilang lewat timeout.
         self._searching = False
@@ -207,32 +222,87 @@ class TargetController:
         (PWM * deg_per_pwm * dt). Begitu anggaran habis, perintah belok nol -
         robot menunggu deteksi berikutnya, bukan berputar terus.
         """
-        # Anggaran hanya diisi ulang bila galat arah berubah berarti. Optical
-        # flow menggeser kotak tiap frame kamera; itu bukan koreksi baru, dan
-        # kalau dianggap begitu anggaran tidak pernah mengikat.
-        if (self._budget_dx is None
-                or abs(dx - self._budget_dx) > control.center_tolerance / 2.0):
-            self._budget_dx = dx
-            self._turn_budget_deg = abs(dx) * control.fov_deg
         if self._last_turn_at is None:
             self._last_turn_at = now
         dt = max(0.0, now - self._last_turn_at)
         self._last_turn_at = now
+        dt = dt if dt > 1e-6 else control.control_period_s
+
+        # 1. Jeda setelah burst. Kamera dan pelacakan optik diberi waktu
+        # memperbarui posisi target; tanpa jeda ini koreksi berikutnya menumpuk
+        # di atas koreksi yang belum selesai.
+        if now < self._settle_until:
+            return 0
+
+        # 2. Burst baru: catat dx acuan supaya sudut yang ditempuh bisa diukur
+        # dari pergeseran target ketika burst ditutup.
+        if self._burst_started is None:
+            self._burst_started = now
+            self._burst_deg = 0.0
+            self._burst_dx0 = dx
+            self._turn_budget_deg = abs(dx) * control.fov_deg + self._turn_carry_deg
+            self._turn_carry_deg = 0.0
         if self._turn_budget_deg <= 0.0:
             return 0
-        # Sudut yang ditempuh periode ini dengan PWM yang akan diperintahkan.
-        # dt bisa 0 pada periode pertama; pakai periode kendali supaya langkah
-        # tidak nol dan anggaran tetap menyusut.
-        dt = dt if dt > 1e-6 else control.control_period_s
-        langkah = magnitude * control.deg_per_pwm * dt
-        if langkah >= self._turn_budget_deg:
-            # Anggaran habis di tengah periode: beri PWM seperlunya saja.
-            if langkah > 0:
-                magnitude = int(magnitude * self._turn_budget_deg / langkah)
+
+        # 3. Burst berjalan terlalu lama: hentikan. Ini yang menahan robot saat
+        # laju putar sebenarnya jauh lebih besar daripada dugaan, yaitu ketika
+        # deg_per_pwm salah kalibrasi.
+        if now - self._burst_started >= control.turn_burst_s:
+            self._end_burst(now, dx, 0, control)
+            return 0
+
+        # Satu pulsa lantai sudah menempuh sudut tertentu. Kalau sisa anggaran
+        # lebih kecil dari itu, pulsa tidak boleh diberikan: PWM lantai 40
+        # selama 0,08 s pada laju 2,5x menempuh ~8 derajat, sedangkan sisa
+        # anggaran bisa tinggal 3 derajat. Itulah overshoot terakhir yang
+        # terukur - bukan soal besar PWM, tapi butir terkecil yang bisa
+        # diperintahkan.
+        pulsa_deg = control.turn_pwm * control.deg_per_pwm * self._turn_gain * dt
+        if self._turn_budget_deg < pulsa_deg:
+            self._turn_carry_deg = self._turn_budget_deg
             self._turn_budget_deg = 0.0
-            return max(0, magnitude)
+            self._end_burst(now, dx, 0, control)
+            return 0
+
+        langkah = magnitude * control.deg_per_pwm * self._turn_gain * dt
+        if langkah >= self._turn_budget_deg:
+            if langkah > 0:
+                magnitude = max(0, int(magnitude * self._turn_budget_deg / langkah))
+            self._burst_deg += self._turn_budget_deg
+            self._turn_budget_deg = 0.0
+            self._end_burst(now, dx, magnitude, control)
+            return magnitude
         self._turn_budget_deg -= langkah
+        self._burst_deg += langkah
         return magnitude
+
+    def _end_burst(self, now: float, dx: float, sisa: int,
+                   control: ControlConfig) -> None:
+        """Tutup burst dan perbarui gain dari sudut yang terukur.
+
+        Gain membandingkan sudut yang sebenarnya ditempuh (dibaca dari
+        pergeseran target di frame) dengan sudut yang diperkirakan dari
+        deg_per_pwm. Kalau laju putar sebenarnya lebih tinggi, gain naik dan
+        burst berikutnya lebih pendek. Dengan cara ini kalibrasi deg_per_pwm
+        hanya perlu mendekati.
+        """
+        if self._burst_dx0 is not None and abs(dx) < abs(self._burst_dx0):
+            nyata = (abs(self._burst_dx0) - abs(dx)) * control.fov_deg
+            dugaan = self._burst_deg
+            if dugaan > 1e-6 and nyata > 1e-6:
+                rasio = nyata / dugaan
+                # Sebagian saja: satu pengukuran bisa terganggu noise gerak
+                # target, jangan sampai gain melonjak.
+                self._turn_gain *= 0.7 + 0.3 * rasio
+                self._turn_gain = max(control.turn_gain_min,
+                                      min(control.turn_gain_max, self._turn_gain))
+        self._burst_started = None
+        self._burst_dx0 = None
+        self._budget_dx = None
+        self._settle_until = now + control.turn_settle_s
+        if sisa <= 0:
+            self._turn_budget_deg = 0.0
 
     def _pulsed(self, desired: float, control: ControlConfig) -> int:
         """PWM belok efektif. Di bawah turn_pwm motor diam karena gesekan

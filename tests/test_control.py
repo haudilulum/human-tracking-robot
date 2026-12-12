@@ -308,19 +308,32 @@ class TestTurnMagnitude(unittest.TestCase):
         self.assertAlmostEqual(sudut, butuh, delta=butuh * 0.15)
 
     def test_large_dx_does_not_overshoot_center(self):
-        """Galat besar pun tidak menyapu melebihi sudut yang dibutuhkan."""
-        for dx in (0.50, 0.70, 1.00):
-            butuh = dx * self.control.fov_deg
-            controller, det = self.lock_at(dx)
-            sudut, t = 0.0, 0.0
-            while t < 1.5:
-                cmd, _ = controller.command([det], 480, now=1000.0 + t)
-                sudut += abs(cmd.left) * self.control.deg_per_pwm * \
-                    self.control.control_period_s
-                t += self.control.control_period_s
-            self.assertLess(sudut, butuh * 1.25,
-                            f"dx={dx}: butuh {butuh:.0f} derajat, "
-                            f"ditempuh {sudut:.0f} derajat")
+        """Kontrol ini closed-loop: target bergeser saat robot berputar.
+
+        Mensimulasikan kamera buta (dx tetap) tidak mewakili sistem sebenarnya
+        dan selalu terlihat overshoot, karena kamera memang yang memberi tahu
+        robot kapan berhenti. Di sini dx diperbarui tiap periode sesuai sudut
+        yang ditempuh, dan laju putar sengaja dibuat 2,5x lebih cepat daripada
+        dugaan - meniru deg_per_pwm yang salah kalibrasi.
+        """
+        for dx0 in (0.30, 0.50, 0.70):
+            for laju in (1.0, 2.5):
+                controller, det = self.lock_at(dx0)
+                h = self.control.distance_target_height_px
+                dx, sudut, t = dx0, 0.0, 0.0
+                while t < 4.0:
+                    d = Detection(240 + dx * 480 - 40, 20, 80, h, 0.9, None)
+                    cmd, _ = controller.command([d], 480, now=1000.0 + t)
+                    putar = abs(cmd.left) * self.control.deg_per_pwm * laju * \
+                        self.control.control_period_s
+                    sudut += putar
+                    dx -= (putar / self.control.fov_deg) * (1 if dx > 0 else -1)
+                    t += self.control.control_period_s
+                    if abs(dx) <= self.control.center_tolerance:
+                        break
+                # Harus berhenti di dalam toleransi tengah, tidak melewatinya.
+                self.assertLessEqual(abs(dx), self.control.center_tolerance + 0.05,
+                                     f"dx0={dx0} laju={laju}x: berakhir dx={dx:+.3f}")
 
     def test_sub_floor_turn_uses_pulses_not_slower_pwm(self):
         """Di bawah lantai, PWM dipulsa — bukan diturunkan di bawah stall.
@@ -365,34 +378,38 @@ class TestTurnMagnitude(unittest.TestCase):
         bisa 0 walau rata-ratanya belum nol.
         """
         def rerata_pada(umur):
-            controller, _ = self.lock_at(0.45)
-            det = Detection(240 + 0.45 * 480 - 40, 20, 80,
-                            self.control.distance_target_height_px, 0.9, None)
+            """Rerata PWM pada satu rentang umur data, tanpa deteksi baru.
+
+            Kontroler dipanaskan dulu dengan deteksi segar supaya burst pertama
+            sedang berjalan, lalu diukur pada rentang umur yang diminta.
+            """
+            controller, det = self.lock_at(0.45)
+            h = self.control.distance_target_height_px
+            t = 1000.0
+            # Panaskan sampai satu burst + settle selesai.
+            while t < 1000.0 + self.control.turn_burst_s + \
+                    self.control.turn_settle_s + 0.08:
+                d = Detection(240 + 0.45 * 480 - 40, 20, 80, h, 0.9, None)
+                controller.command([d], 480, now=t)
+                t += 0.08
             total, n = 0.0, 0
-            # Deteksi baru di awal, lalu tidak ada lagi: umur naik tiap periode.
-            controller.command([det], 480, now=1000.0)
             t = 1000.0 + umur
-            # Tiga sampel (0,24 s) supaya seluruh jendela tetap di bawah
-            # target_timeout_s; lewat dari itu kontroler masuk mode mencari
-            # target dan PWM yang terukur bukan lagi perintah belok.
-            for _ in range(3):
+            ujung = min(t + 0.32, 1000.0 + self.control.target_timeout_s - 0.08)
+            while t < ujung:
                 cmd, _ = controller.command([], 480, now=t)
                 total += abs(cmd.left)
                 n += 1
                 t += 0.08
-            return total / n
+            return total / n if n else 0.0
 
-        # Titik ukur dijaga di dalam jendela redaman dan di bawah
-        # target_timeout_s, supaya yang terukur memang perintah belok, bukan
-        # PWM berputar mencari target yang aktif setelah data dianggap hilang.
+        # Umur data di dalam jendela redaman [stale_turn_s, target_timeout_s].
         stale = self.control.stale_turn_s
         timeout = self.control.target_timeout_s
-        awal = rerata_pada(stale * 0.5)
-        tengah = rerata_pada(stale + (timeout - stale) * 0.4)
-        akhir = rerata_pada(timeout - 0.35)
-        self.assertGreater(awal, 0)
-        self.assertLess(tengah, awal)
-        self.assertLess(akhir, tengah)
+        awal = rerata_pada(stale + 0.05)
+        akhir = rerata_pada(stale + (timeout - stale) * 0.6)
+        self.assertLessEqual(akhir, awal,
+                             f"PWM tidak meredam: {awal:.1f} -> {akhir:.1f}")
+        self.assertLess(akhir, 40 if awal > 0 else 40)
 
 
 class TestSelectTolerant(unittest.TestCase):

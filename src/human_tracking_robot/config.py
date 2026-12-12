@@ -96,7 +96,7 @@ class ControlConfig:
     appearance_threshold: float = 0.55
     # Mencari ulang target yang hilang: berputar di tempat dengan PWM pelan
     # ke sisi terakhir target terlihat, dibatasi waktu supaya tidak muter terus.
-    search_pwm: int = 55
+    search_pwm: int = 40
     search_timeout_s: float = 20.0
     # Mencari target yang hilang tidak boleh berputar terus-menerus: kamera
     # bergerak => gambar blur => model tidak menemukan apa pun, jadi robot
@@ -110,7 +110,7 @@ class ControlConfig:
     # frame tajam. Dengan 30% x 55 PWM kira-kira 16 derajat per detik,
     # sapuan penuh 360 derajat butuh ~22 detik -> search_timeout_s 20.
     search_burst_s: float = 0.20
-    search_settle_s: float = 1.00
+    search_settle_s: float = 1.20
 
 
 @dataclass

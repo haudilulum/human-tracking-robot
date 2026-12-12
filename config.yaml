@@ -47,13 +47,20 @@ control:
   # Mencari ulang target yang hilang lewat timeout: berputar di tempat
   # dengan search_pwm ke sisi terakhir target terlihat. Gerbang penampilan
   # menolak orang lain; lewat search_timeout_s robot menyerah & lepas lock.
-  search_pwm: 55
+  # Turun dari 55 ke 40. Sapuan kini POROS (satu roda maju, satu mundur),
+  # jadi gaya putar dua kali lipat versi satu-roda: 55 PWM poros berputar
+  # kira-kira dua kali lebih cepat daripada 55 PWM satu roda, dan gambar
+  # blur sehingga model tidak menemukan target sama sekali.
+  search_pwm: 40
   # Mencari target TIDAK berputar terus: berputar sambil kamera bergerak
   # membuat gambar blur, model tidak menemukan apa pun. Putar 0,20 s lalu
   # diam 1,0 s - duty ~17%, rerata putar ~9 PWM, dan setiap jeda pasti
   # menghasilkan satu-dua frame tajam untuk inferensi ~1 s.
+  # Burst pendek + jeda panjang: setiap putaran harus diikuti diam yang cukup
+  # untuk setidaknya satu frame inferensi (~1 s di Pi 3B+). Duty 14% -> sapuan
+  # lambat tapi kamera selalu punya frame tajam untuk diperiksa.
   search_burst_s: 0.20
-  search_settle_s: 1.00
+  search_settle_s: 1.20
   # Sapuan penuh 360 derajat pada duty 30% butuh ~20 detik, bukan 8.
   search_timeout_s: 20.0
   control_period_s: 0.08

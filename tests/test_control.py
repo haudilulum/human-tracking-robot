@@ -83,9 +83,9 @@ class TargetControllerTest(unittest.TestCase):
         # berubah setiap ukuran model ditukar.
         t_search = controller.control.target_timeout_s + 1.0
         cmd, _ = controller.command([], frame_width=640, now=t_search)
-        # Sapuan: roda dalam diam, roda luar maju search_pwm.
-        self.assertEqual(cmd.left, 0)
+        # Sapuan POROS: roda kanan maju, kiri mundur sama besar.
         self.assertGreater(cmd.right, 0)
+        self.assertEqual(cmd.left, -cmd.right)
         # Lewat juga search_timeout_s: menyerah, lepas lock, berhenti total.
         t_give_up = controller.control.target_timeout_s + controller.control.search_timeout_s + 1.0
         cmd, _ = controller.command([], frame_width=640, now=t_give_up)
@@ -98,9 +98,10 @@ class TargetControllerTest(unittest.TestCase):
         cmd, target = controller.command(
             [Detection(30, 100, 80, 200, 1.0)], frame_width=640, now=controller.last_seen_at + 0.1
         )
-        # Belok kiri = roda kiri diam-menggelinding (dalam), kanan maju.
-        self.assertEqual(cmd.left, 0)
+        # Belok kiri = POROS: roda kiri mundur, kanan maju sama besar.
+        self.assertLess(cmd.left, 0)
         self.assertGreater(cmd.right, 0)
+        self.assertEqual(cmd.left, -cmd.right)
         self.assertIsNotNone(target)
 
     def test_target_right_of_center_turns_right(self):
@@ -109,9 +110,10 @@ class TargetControllerTest(unittest.TestCase):
         cmd, _ = controller.command(
             [Detection(560, 100, 80, 200, 1.0)], frame_width=640, now=controller.last_seen_at + 0.1
         )
-        # Belok kanan = roda kanan diam-menggelinding, kiri maju.
+        # Belok kanan = POROS: roda kiri maju, kanan mundur sama besar.
         self.assertGreater(cmd.left, 0)
-        self.assertEqual(cmd.right, 0)
+        self.assertLess(cmd.right, 0)
+        self.assertEqual(cmd.left, -cmd.right)
 
     def test_target_too_close_backs_off(self):
         controller = build_controller()
@@ -502,9 +504,9 @@ class TestSearchLostTarget(unittest.TestCase):
         controller.command([], 480, now=1.0)  # masih dalam timeout: bukan cari
         self.assertFalse(controller.is_searching())
         cmd, _ = controller.command([], 480, now=3.0)  # > target_timeout_s
-        # Sapuan: roda dalam diam, roda luar (kanan) maju.
-        self.assertEqual(cmd.left, 0)
+        # Sapuan POROS: roda kanan maju search_pwm, kiri mundur sama besar.
         self.assertGreater(cmd.right, 0)
+        self.assertEqual(cmd.left, -cmd.right)
         self.assertTrue(controller.is_searching())
 
     def test_search_direction_follows_last_side(self):

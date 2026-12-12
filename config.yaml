@@ -109,6 +109,11 @@ control:
   # sebanding galat: galat 5 derajat -> 5 derajat/detik, galat 40 -> 40
   # (dibatasi turn_rate_max_dps). Satu siklus inferensi Pi 3B+ ~1,0 s.
   turn_correction_s: 1.0
+  # Jumlah pulsa maksimum untuk satu anggaran sudut sebelum robot memutus
+  # kunci "anggaran habis". Kalau target tidak bergeser sama sekali setelah
+  # sekian pulsa, deg_per_pwm jelas meleset jauh; melanjutkan blokir hanya
+  # membuat robot diam permanen dengan status BELOK.
+  turn_give_up_pulses: 6
   # Sudut yang disapu per burst saat mencari target hilang, derajat.
   # 9 derajat = ~1/6 frame; cukup menggeser pandangan tanpa blur total.
   search_burst_deg: 9.0

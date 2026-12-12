@@ -430,14 +430,17 @@ class TestTurnMagnitude(unittest.TestCase):
             controller, det = self.lock_at(0.45)
             h = self.control.distance_target_height_px
             t = 1000.0
-            # Panaskan sampai satu burst + settle selesai.
+            # Panaskan sampai setidaknya satu pulsa keluar, supaya burst
+            # pertama sedang berjalan saat jendela ukur dibuka.
             while t < 1000.0 + self.control.turn_burst_s + \
                     self.control.turn_settle_s + 0.08:
                 d = Detection(240 + 0.45 * 480 - 40, 20, 80, h, 0.9, None)
                 controller.command([d], 480, now=t)
                 t += 0.08
             total, n = 0.0, 0
-            t = 1000.0 + umur
+            # Jendela ukur tidak boleh mundur ke belakang t: data yang sudah
+            # dipakai untuk memanaskan burst tidak boleh diukur lagi.
+            t = max(1000.0 + umur, t)
             ujung = min(t + 0.32, 1000.0 + self.control.target_timeout_s - 0.08)
             while t < ujung:
                 cmd, _ = controller.command([], 480, now=t)

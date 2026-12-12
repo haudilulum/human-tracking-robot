@@ -143,6 +143,16 @@ class TargetController:
         # target terlewat. Menunggu data baru membatasi overshoot maksimum
         # pada SATU pulsa, berapa pun laju putar sebenarnya.
         self._last_fire_seen: float = -1.0
+        # Kotak target saat pulsa terakhir keluar. Gerbang "satu pulsa per
+        # deteksi segar" TIDAK boleh memakai last_seen_at: camera.snapshot()
+        # menyajikan kotak yang sama selama 1,67 detik, dan command()
+        # memanggil update() tiap 0,08 detik sehingga last_seen_at selalu
+        # segar. Penanda yang benar adalah kotak itu sendiri.
+        self._last_fire_box: Optional[tuple] = None
+        self._last_fire_at: float = -1e9
+        # Berapa pulsa keluar sejak acuan sudut ditetapkan. Dipakai memutus
+        # kunci "anggaran habis" ketika target tidak bergeser sama sekali.
+        self._pulses_since_ref: int = 0
         self._search_settle_until: float = 0.0
 
     def lock(self, x: float, y: float, w: float, h: float,
@@ -307,11 +317,19 @@ class TargetController:
         # keluar frame. Menunggu data baru membatasi overshoot maksimum pada
         # satu pulsa, berapa pun laju putar sebenarnya dan berapa pun salah
         # kalibrasi deg_per_pwm.
-        if self._last_fire_seen >= self.last_seen_at - 1e-9:
+        # Satu pulsa per deteksi segar, TAPI dengan batas waktu: kalau kotak
+        # belum berubah padahal sudah lewat turn_settle_s, tetap boleh
+        # menembak lagi. Tanpa batas waktu, deteksi 0,60 fps berarti satu
+        # pulsa per 1,67 detik - robot merangkak terlalu lambat untuk
+        # mengejar target yang bergerak.
+        if (self._last_fire_box == self.locked_box
+                and now - self._last_fire_at < control.turn_settle_s
+                and now - self.last_seen_at <= control.stale_turn_s):
             return 0, 0.0
         if self._lock_dx0 is None:
             self._lock_dx0 = dx
             self._lock_need_deg = galat_deg
+            self._pulses_since_ref = 0
             return magnitude, galat_deg
 
         # Tanda dx berbalik = target sudah menyeberang titik tengah. Robot
@@ -338,6 +356,7 @@ class TargetController:
             self._lock_need_deg = abs(dx) * control.fov_deg
             self._burst_deg = 0.0
             self._pulse_acc = 0.0
+            self._pulses_since_ref = 0
             # Tanda berbalik = pulsa sebelumnya MENYEBERANG. Acuan baru, jadi
             # sudut yang sudah ditempuh harus dinolkan; kalau tidak, sisa
             # sudut dihitung terhadap pulsa lama dan selalu 0 -> robot berhenti
@@ -394,19 +413,31 @@ class TargetController:
         # karena status tetap BELOK sementara motor nol, gejalanya persis
         # "status belok tapi robot diam saja".
         if tersapu >= self._lock_need_deg - 1e-9:
-            # Koreksi baru hanya dibuka kalau target SUDAH bergerak ke arah
-            # tengah (|dx| menyusut nyata). Kalau |dx| tak berubah sama
-            # sekali, deteksi macet atau target berjalan menjauh secepat
-            # putaran robot - mengulang putaran hanya menambah sudut tanpa
-            # hasil, terukur 102 derajat untuk kebutuhan 22.
-            maju = abs(dx) < abs(self._lock_dx0) - 0.02
-            if abs(dx) > control.center_tolerance and maju:
+            # Anggaran habis. Ini TIDAK boleh mengunci robot diam selama
+            # target masih di luar toleransi.
+            #
+            # Pelajaran dari lapangan: deteksi 0.60 fps, dan camera.snapshot()
+            # menyajikan kotak yang SAMA selama 1,67 detik. command() memanggil
+            # update() tiap tick 0,08 detik, jadi last_seen_at selalu segar
+            # dan |dx| tidak pernah berubah sedikit pun. Syarat "harus ada
+            # kemajuan" karena itu tidak pernah terpenuhi -> robot diam
+            # selamanya dengan status BELOK. Persis yang dilaporkan.
+            #
+            # Jawabannya: hitung berapa pulsa yang sudah keluar sejak acuan
+            # ditetapkan. Kalau sudah cukup banyak sementara target TIDAK
+            # bergeser, berarti sudut per pulsa jauh lebih kecil dari dugaan
+            # (kalibrasi deg_per_pwm meleset jauh ke bawah) atau target
+            # berjalan menjauh secepat putaran. Dua-duanya dijawab dengan
+            # membuka koreksi baru - kalau tidak, robot berhenti permanen.
+            self._pulse_acc = 0.0
+            if abs(dx) <= control.center_tolerance:
+                return 0, 0.0
+            if self._pulses_since_ref >= control.turn_give_up_pulses:
                 self._lock_dx0 = dx
                 self._lock_need_deg = galat_deg
                 self._burst_deg = 0.0
-                self._pulse_acc = 0.0
+                self._pulses_since_ref = 0
                 return magnitude, galat_deg
-            self._pulse_acc = 0.0
             return 0, 0.0
         sisa = self._lock_need_deg - tersapu
         # Jangan pernah memblokir total di sini. Blokir total pernah membuat
@@ -675,6 +706,9 @@ class TargetController:
                 # Pulsa keluar: deteksi ini sudah terpakai. Tunggu frame baru
                 # sebelum boleh menembak lagi.
                 self._last_fire_seen = self.last_seen_at
+                self._last_fire_box = self.locked_box
+                self._last_fire_at = now
+                self._pulses_since_ref += 1
             # Belok = POROS: satu roda maju, roda lain MUNDUR sama besar.
             #   belok kiri  -> kiri mundur, kanan maju
             #   belok kanan -> kiri maju,   kanan mundur

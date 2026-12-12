@@ -86,6 +86,12 @@ class ControlConfig:
     # per detik, galat 40 derajat 40 per detik (dibatasi turn_rate_max_dps).
     # Satu siklus inferensi di Pi 3B+ ~1,0 detik.
     turn_correction_s: float = 1.0
+    # Jumlah pulsa yang boleh keluar untuk satu anggaran sudut sebelum robot
+    # memutus kunci "anggaran habis". Kalau target tidak bergeser sama sekali
+    # setelah sekian pulsa, kalibrasi deg_per_pwm jelas meleset jauh dan
+    # melanjutkan blokir hanya membuat robot diam permanen. 6 pulsa x 0,08 s
+    # = 0,5 detik perintah; masih di bawah satu siklus inferensi.
+    turn_give_up_pulses: int = 6
     # Histeresis pita berhenti jarak (px tinggi kotak). Target harus keluar
     # pita sejauh ini sebelum robot bergerak lagi, kalau tidak robot berhenti-
     # maju-berhenti di sekitar batas pita karena noise tinggi kotak.

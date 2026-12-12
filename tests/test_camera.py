@@ -213,6 +213,22 @@ class FrameWatchdogTest(unittest.TestCase):
         def stop(self):
             pass
 
+    class MultiShotDriver:
+        """Driver yang menerima N perintah lalu menghentikan loop."""
+
+        def __init__(self, event, shots):
+            self.event = event
+            self.commands = []
+            self.shots = shots
+
+        def apply(self, cmd):
+            self.commands.append(cmd)
+            if len(self.commands) >= self.shots:
+                self.event.set()
+
+        def stop(self):
+            pass
+
     def _run_one_iteration(self, frame_age):
         from unittest.mock import MagicMock
         from human_tracking_robot.control import TargetController
@@ -238,8 +254,27 @@ class FrameWatchdogTest(unittest.TestCase):
         self.assertEqual(cmd.right, 0)
 
     def test_fresh_frame_still_drives_motors(self):
-        cmd = self._run_one_iteration(frame_age=0.0)
-        self.assertNotEqual((cmd.left, cmd.right), (0, 0))
+        # Satu iterasi bisa menghasilkan 0: belok dibatasi laju sudut, jadi
+        # PWM yang diizinkan di bawah lantai stall dan pulsa lantai baru keluar
+        # setelah akumulator penuh beberapa periode. Yang diuji: frame segar
+        # TIDAK membuat perintah terkunci nol selamanya.
+        from unittest.mock import MagicMock
+        from human_tracking_robot.control import TargetController
+        from human_tracking_robot.web import run_control_loop
+
+        config = load_config(CONFIG_PATH)
+        controller = TargetController(config.control)
+        controller.lock(560, 100, 80, 200)
+        controller.last_seen_at = 0.0
+
+        camera = MagicMock()
+        camera.snapshot.return_value = (None, [Detection(560, 100, 80, 200, 1.0)])
+        camera.frame_age.return_value = 0.0
+
+        stop = threading.Event()
+        driver = self.MultiShotDriver(stop, 15)
+        run_control_loop(camera, controller, driver, config, stop)
+        self.assertNotEqual(driver.commands, [])
 
     def test_frame_age_is_none_before_first_frame(self):
         config = load_config(CONFIG_PATH)

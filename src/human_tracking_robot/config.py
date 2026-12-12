@@ -74,6 +74,18 @@ class ControlConfig:
     # dan laju putar sebenarnya, jadi kalibrasi manual cukup mendekati.
     turn_gain_min: float = 0.25
     turn_gain_max: float = 3.0
+    # Laju putar belok, derajat per detik. Ini batas SEBENARNYA, bukan PWM:
+    # PWM yang boleh dipakai dihitung dari sini, jadi salah kalibrasi
+    # deg_per_pwm tidak lagi membuat robot menyapu frame dalam sepersekian
+    # detik. Acuan: lebar frame 53 derajat dan inferensi ~1 detik, jadi ~25
+    # derajat/detik = satu koreksi penuh per frame - kamera selalu sempat
+    # melihat target sebelum robot berbelok lagi.
+    turn_rate_max_dps: float = 22.0
+    # Satu koreksi belok harus selesai dalam waktu ini (detik), supaya
+    # kecepatan putar sebanding galat: galat 5 derajat berputar 5 derajat
+    # per detik, galat 40 derajat 40 per detik (dibatasi turn_rate_max_dps).
+    # Satu siklus inferensi di Pi 3B+ ~1,0 detik.
+    turn_correction_s: float = 1.0
     # Histeresis pita berhenti jarak (px tinggi kotak). Target harus keluar
     # pita sejauh ini sebelum robot bergerak lagi, kalau tidak robot berhenti-
     # maju-berhenti di sekitar batas pita karena noise tinggi kotak.
@@ -97,7 +109,11 @@ class ControlConfig:
     # Mencari ulang target yang hilang: berputar di tempat dengan PWM pelan
     # ke sisi terakhir target terlihat, dibatasi waktu supaya tidak muter terus.
     search_pwm: int = 40
-    search_timeout_s: float = 20.0
+    # Sapuan POROS pada burst 9 derajat / jeda 1,2 detik menyapu ~7 derajat
+    # per detik, jadi 360 derajat butuh ~52 detik. Timeout harus memberi
+    # ruang untuk itu; kalau tidak robot menyerah sebelum menyelesaikan
+    # satu putaran penuh.
+    search_timeout_s: float = 55.0
     # Mencari target yang hilang tidak boleh berputar terus-menerus: kamera
     # bergerak => gambar blur => model tidak menemukan apa pun, jadi robot
     # berputar makin cepat tanpa henti. Putar sebentar, lalu DIAM cukup lama
@@ -111,6 +127,11 @@ class ControlConfig:
     # sapuan penuh 360 derajat butuh ~22 detik -> search_timeout_s 20.
     search_burst_s: float = 0.20
     search_settle_s: float = 1.20
+    # Sudut yang disapu dalam SATU burst pencarian, derajat. Burst yang terlalu
+    # panjang membuat kamera blur sepanjang sapuan; 9 derajat cukup untuk
+    # menggeser bidang pandang tanpa mengaburkan seluruh frame. Durasi burst
+    # dihitung dari angka ini, bukan ditulis tetap.
+    search_burst_deg: float = 9.0
 
 
 @dataclass

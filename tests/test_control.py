@@ -95,25 +95,39 @@ class TargetControllerTest(unittest.TestCase):
     def test_target_left_of_center_turns_left(self):
         controller = build_controller()
         controller.lock(30, 100, 80, 200)
-        cmd, target = controller.command(
-            [Detection(30, 100, 80, 200, 1.0)], frame_width=640, now=controller.last_seen_at + 0.1
-        )
+        # Belok dibatasi LAJU SUDUT (22 derajat/detik), jadi periode pertama
+        # bisa nol: PWM yang diizinkan (11) di bawah lantai stall (40), dan
+        # pulsa lantai baru keluar setelah akumulator penuh. Yang benar
+        # diukur adalah rerata burst, bukan satu cuplikan.
+        kiri = kanan = 0
+        target = None
+        for i in range(12):
+            cmd, target = controller.command(
+                [Detection(30, 100, 80, 200, 1.0)], frame_width=640,
+                now=controller.last_seen_at + 0.1 + i * 0.08)
+            kiri += cmd.left
+            kanan += cmd.right
+            self.assertEqual(cmd.left, -cmd.right)
         # Belok kiri = POROS: roda kiri mundur, kanan maju sama besar.
-        self.assertLess(cmd.left, 0)
-        self.assertGreater(cmd.right, 0)
-        self.assertEqual(cmd.left, -cmd.right)
+        self.assertLess(kiri, 0)
+        self.assertGreater(kanan, 0)
         self.assertIsNotNone(target)
 
     def test_target_right_of_center_turns_right(self):
         controller = build_controller()
         controller.lock(560, 100, 80, 200)
-        cmd, _ = controller.command(
-            [Detection(560, 100, 80, 200, 1.0)], frame_width=640, now=controller.last_seen_at + 0.1
-        )
+        # Rerata burst: di bawah batas laju, pulsa lantai keluar berselang.
+        kiri = kanan = 0
+        for i in range(12):
+            cmd, _ = controller.command(
+                [Detection(560, 100, 80, 200, 1.0)], frame_width=640,
+                now=controller.last_seen_at + 0.1 + i * 0.08)
+            kiri += cmd.left
+            kanan += cmd.right
+            self.assertEqual(cmd.left, -cmd.right)
         # Belok kanan = POROS: roda kiri maju, kanan mundur sama besar.
-        self.assertGreater(cmd.left, 0)
-        self.assertLess(cmd.right, 0)
-        self.assertEqual(cmd.left, -cmd.right)
+        self.assertGreater(kiri, 0)
+        self.assertLess(kanan, 0)
 
     def test_target_too_close_backs_off(self):
         controller = build_controller()
@@ -244,19 +258,20 @@ class TestTurnMagnitude(unittest.TestCase):
         controller.last_seen_at = 1000.0
         return controller, det
 
-    def tempt_rerata(self, dx, periode=0.08, durasi=1.0):
+    def tempt_rerata(self, dx, periode=0.08, durasi=2.0):
         """Rerata DIFFERENSIAL roda (luar - dalam) atas beberapa periode.
 
         Kedua roda maju; yang menentukan kecepatan putar adalah selisihnya,
         bukan besaran satu roda. Di bawah lantai perintah dipulsa, jadi satu
         cuplikan bisa nol - rerata yang bermakna.
+
+        Jendela ukur harus melewati setidaknya satu pulsa lantai: dengan laju
+        dibatasi galat, galat kecil butuh ~0,4 detik menabung akumulator
+        sebelum pulsa pertama keluar.
         """
         controller, det = self.lock_at(dx)
         total, n, t = 0.0, 0, 0.0
-        # Ukur selama satu burst koreksi. Sesudah anggaran sudut habis robot
-        # memang diam (itu perilaku yang diinginkan), jadi jendela ukur harus
-        # berhenti di burst, bukan melewati jeda.
-        while t < min(durasi, self.control.turn_burst_s + periode):
+        while t < durasi:
             cmd, _ = controller.command([det], 480, now=1000.0 + t)
             total += abs(cmd.right - cmd.left)
             n += 1
@@ -279,11 +294,9 @@ class TestTurnMagnitude(unittest.TestCase):
                              self.control.turn_pwm + 2 * self.control.turn_max_pwm)
 
     def test_pwm_grows_with_error(self):
-        kecil, d1 = self.lock_at(0.20)
-        besar, d2 = self.lock_at(0.45)
-        p_kecil, _ = kecil.command([d1], 480, now=1000.0)
-        p_besar, _ = besar.command([d2], 480, now=1000.0)
-        self.assertLess(abs(p_kecil.left), abs(p_besar.left))
+        # Rerata burst, bukan satu periode: di bawah batas laju pulsa lantai
+        # keluar berselang-seling, satu cuplikan bisa nol untuk keduanya.
+        self.assertLess(self.tempt_rerata(0.20), self.tempt_rerata(0.45))
 
     def test_never_exceeds_max_pwm(self):
         controller, det = self.lock_at(0.50)
@@ -375,7 +388,9 @@ class TestTurnMagnitude(unittest.TestCase):
         controller, det = self.lock_at(0.30)
         total, n, t = 0.0, 0, 0.0
         nilai = []
-        while t < self.control.turn_burst_s:
+        # Jendela harus melewati pulsa lantai pertama (~0,44 detik dengan laju
+        # dibatasi galat), bukan berhenti di turn_burst_s.
+        while t < 1.2:
             cmd, _ = controller.command([det], 480, now=1000.0 + t)
             # Kedua roda maju; differensial = yang menentukan putaran.
             nilai.append(abs(cmd.right - cmd.left))

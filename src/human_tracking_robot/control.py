@@ -333,15 +333,15 @@ class TargetController:
         else:
             tersapu = self._burst_deg
         sisa = self._lock_need_deg - tersapu
-        pulsa_deg = control.turn_pwm * control.deg_per_pwm * control.control_period_s
-        if sisa < pulsa_deg:
-            # Sisa lebih kecil dari satu pulsa. Kalau sisa itu masih >=
-            # setengah pulsa, beri pulsa terakhir dan hanguskan sisanya -
-            # lebih baik kelebihan setengah pulsa daripada berhenti setengah
-            # pulsa di luar tengah.
-            if sisa < 0.5 * pulsa_deg:
-                self._pulse_acc = 0.0
-                return 0, 0.0
+        # Jangan pernah memblokir total di sini. Blokir total pernah membuat
+        # galat 5,8 derajat (kurang dari satu pulsa 6,4 derajat) membeku:
+        # sisa < setengah pulsa -> return 0 selamanya, robot berhenti 5,8
+        # derajat di luar tengah dan tidak pernah mengoreksi. Cukup kembalikan
+        # sisa-nya; _pulsed yang mengatur duty supaya pulsa terakhir keluar
+        # jarang sehingga tidak melewati target.
+        if sisa <= 0.0:
+            self._pulse_acc = 0.0
+            return 0, 0.0
         # Gain belajar dari TOTAL koreksi: sudut nyata vs sudut yang
         # diperintahkan. Ini yang membuat robot berhenti tepat walau
         # deg_per_pwm meleset jauh - tanpa ini estimasi selalu mengalahkan
@@ -459,9 +459,17 @@ class TargetController:
         # sekali: robot berputar makin cepat dan makin buta.
         if now < self._search_settle_until:
             return Command()
+        # Durasi burst dihitung dari SUDUT yang boleh disapu, bukan detik
+        # tetap. search_pwm poros bisa 80 derajat/detik; burst 0,30 detik
+        # berarti 24 derajat - hampir setengah frame, kamera blur sepanjang
+        # sapuan dan target terlewat.
+        laju = 2.0 * control.search_pwm * control.deg_per_pwm
+        burst_s = (control.search_burst_deg / laju) if laju > 1e-9 \
+            else control.search_burst_s
+        burst_s = min(max(burst_s, 0.05), control.search_burst_s)
         if self._search_started is None:
             self._search_started = now
-        if now - self._search_started >= control.search_burst_s:
+        if now - self._search_started >= burst_s:
             self._search_started = None
             self._search_settle_until = now + control.search_settle_s
             return Command()
@@ -533,6 +541,36 @@ class TargetController:
             # begitu cepat sehingga target keluar bidang pandang sebelum
             # koreksi berikutnya datang (inferensi ~1 s), lalu hilang.
             desired = min(desired, float(control.turn_max_pwm))
+            # Batas LAJU SUDUT, bukan PWM.
+            #
+            # deg_per_pwm sering salah kalibrasi (PWM 40 poros ternyata 80
+            # derajat/detik padahal tertulis 1.0/PWM). Frame cuma 53 derajat
+            # dan inferensi ~1 detik, jadi tanpa batas laju satu koreksi
+            # menyapu seluruh frame sebelum frame berikutnya diproses dan
+            # target hilang.
+            #
+            # Batasnya PROPORSIONAL terhadap galat, bukan angka tetap: sudut
+            # yang dibutuhkan = |dx| * fov. Kalau sudut itu ditempuh dalam
+            # koreksi_s, lajunya = sudut / koreksi_s. Dengan begitu galat
+            # besar tetap cepat, galat kecil tetap halus, dan keduanya selesai
+            # kira-kira satu siklus inferensi.
+            #
+            # Poros: kedua roda menyumbang, laju = 2 * PWM * deg_per_pwm *
+            # gain. Maka PWM yang boleh = laju / (2 * deg_per_pwm * gain).
+            rr = control.deg_per_pwm * max(self._turn_gain, 1e-6)
+            if rr > 1e-9:
+                sudut = abs(dx) * control.fov_deg
+                laju = sudut / max(control.turn_correction_s, 1e-3)
+                # Lantai laju: satu pulsa poros (turn_pwm) menempuh
+                # 2*turn_pwm*deg_per_pwm*periode derajat. Kalau laju yang
+                # diminta jauh di bawah itu, akumulator butuh belasan periode
+                # untuk satu pulsa (galat 5,8 derajat -> 20 periode -> 1,6 s
+                # diam, robot tampak tidak mau belok). Lantai ini memaksa
+                # minimal satu pulsa per ~4 periode, jadi duty 25% dan robot
+                # tetap mengoreksi dalam ~0,3 s.
+                laju = max(laju, 0.25 * 2.0 * control.turn_pwm * rr)
+                laju = min(laju, control.turn_rate_max_dps)
+                desired = min(desired, laju / (2.0 * rr))
             # Data deteksi yang menua tidak boleh dipakai terus-menerus: dengan
             # inferensi ~1,75 s, perintah yang sama diulang puluhan kali dan
             # robot berputar jauh melewati target. Redam perlahan setelah

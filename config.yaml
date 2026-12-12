@@ -51,6 +51,8 @@ control:
   # jadi gaya putar dua kali lipat versi satu-roda: 55 PWM poros berputar
   # kira-kira dua kali lebih cepat daripada 55 PWM satu roda, dan gambar
   # blur sehingga model tidak menemukan target sama sekali.
+  # Jangan di bawah turn_pwm (40): di bawah lantai stall motor tidak bergerak
+  # sama sekali, jadi robot diam padahal seharusnya menyapu.
   search_pwm: 40
   # Mencari target TIDAK berputar terus: berputar sambil kamera bergerak
   # membuat gambar blur, model tidak menemukan apa pun. Putar 0,20 s lalu
@@ -62,7 +64,9 @@ control:
   search_burst_s: 0.20
   search_settle_s: 1.20
   # Sapuan penuh 360 derajat pada duty 30% butuh ~20 detik, bukan 8.
-  search_timeout_s: 20.0
+  # Sapuan 9 derajat per 1,2 detik jeda = ~7 derajat/detik; 360 derajat
+  # butuh ~52 detik. Timeout harus memberi ruang satu putaran penuh.
+  search_timeout_s: 55.0
   control_period_s: 0.08
   center_tolerance: 0.10
   # Jarak dinilai dari TINGGI bounding box target di frame kerja
@@ -96,6 +100,18 @@ control:
   # sehingga galat arah 0,11 langsung memerintah 101 PWM dan robot menyeberang
   # melewati target — dengan inferensi 1,75 s perintah itu diulang ~22 kali.
   turn_pwm: 40
+  # Laju putar belok, derajat per detik. Batas SEBENARNYA: PWM dihitung dari
+  # sini, jadi deg_per_pwm yang salah kalibrasi tidak lagi membuat robot
+  # menyapu frame (53 derajat) dalam sepersekian detik lalu kehilangan target.
+  # Satu koreksi penuh per frame inferensi (~1 s) = 22 derajat/detik.
+  turn_rate_max_dps: 22.0
+  # Satu koreksi belok selesai dalam waktu ini (detik). Membuat laju putar
+  # sebanding galat: galat 5 derajat -> 5 derajat/detik, galat 40 -> 40
+  # (dibatasi turn_rate_max_dps). Satu siklus inferensi Pi 3B+ ~1,0 s.
+  turn_correction_s: 1.0
+  # Sudut yang disapu per burst saat mencari target hilang, derajat.
+  # 9 derajat = ~1/6 frame; cukup menggeser pandangan tanpa blur total.
+  search_burst_deg: 9.0
   max_pwm: 180
   # Sudut belok: PWM = |dx| * proportional_turn, lalu dibatasi turn_max_pwm.
   #   0,10 -> 18 (kena lantai 40)   0,30 -> 33 (kena lantai 40)

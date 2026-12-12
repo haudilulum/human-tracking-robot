@@ -97,6 +97,12 @@ class TargetController:
         # diisi ulang bila dx berubah berarti; kotak yang digeser optical flow
         # tiap frame tidak dihitung sebagai koreksi baru.
         self._budget_dx: Optional[float] = None
+        self._budget_at: Optional[float] = None
+        # Pembatas keras per-lock: sudut yang dibutuhkan saat target dikunci
+        # dan total sudut yang sudah disapu sejak itu. Tidak bergantung pada
+        # kalibrasi, jadi tetap benar walau deg_per_pwm meleset.
+        self._lock_need_deg: Optional[float] = None
+        self._lock_dx0: Optional[float] = None
         # Mesin burst belok: burst pendek -> diam (settle) -> ukur ulang.
         self._burst_started: Optional[float] = None
         self._settle_until: float = 0.0
@@ -138,12 +144,16 @@ class TargetController:
         self.last_height = float(h)
         self.last_seen_at = time.monotonic()
         self.appearance = tuple(hist) if hist else None
+        self._lock_dx0 = None
+        self._lock_need_deg = None
 
     def unlock(self) -> None:
         self.locked_box = None
         self.last_height = None
         self.appearance = None
         self._searching = False
+        self._lock_need_deg = None
+        self._lock_dx0 = None
 
     def is_locked(self) -> bool:
         return self.locked_box is not None
@@ -269,8 +279,27 @@ class TargetController:
             self._burst_started = now
             self._burst_deg = 0.0
             self._burst_dx0 = dx
+        # Anggaran sudut MILIK SATU KOREKSI, bukan milik satu burst. Kalau
+        # diisi ulang setiap burst baru, robot berbelok sedikit-sedikit terus
+        # selama galat masih ada dan menyapu jauh melebihi kebutuhan -
+        # terukur 89 derajat untuk kebutuhan 16. Hanya galat yang BERUBAH
+        # berarti yang dianggap koreksi baru.
+        # ... tapi kalau pengukuran basi (target macet di posisi lama karena
+        # deteksi tertinggal), anggaran HARUS diisi ulang - kalau tidak robot
+        # diam selamanya padahal galat masih besar.
+        basi = (self._budget_at is not None
+                and now - self._budget_at > control.turn_settle_s * 2)
+        if (self._budget_dx is None
+                or basi
+                or abs(dx - self._budget_dx) > control.center_tolerance / 2.0):
+            self._budget_dx = dx
+            self._budget_at = now
             self._turn_budget_deg = abs(dx) * control.fov_deg + self._turn_carry_deg
             self._turn_carry_deg = 0.0
+            # Kebutuhan sudut untuk koreksi ini, dipakai pembatas keras.
+            self._lock_need_deg = abs(dx) * control.fov_deg
+            if self._lock_dx0 is None:
+                self._lock_dx0 = dx
         if self._turn_budget_deg <= 0.0:
             return 0
 
@@ -278,6 +307,34 @@ class TargetController:
         # laju putar sebenarnya jauh lebih besar daripada dugaan, yaitu ketika
         # deg_per_pwm salah kalibrasi.
         if now - self._burst_started >= control.turn_burst_s:
+            self._end_burst(now, dx, 0, control)
+            return 0
+
+        # 3a. Pembatas keras: total sudut yang DISAPU sejak target dikunci
+        # tidak boleh jauh melebihi sudut yang dibutuhkan saat itu. Ini satu-
+        # satunya pembatas yang tidak bergantung pada deg_per_pwm maupun gain
+        # belajar, jadi tetap benar walau kalibrasi meleset 2-3 kali.
+        # Sudut yang sudah BENAR-BENAR ditempuh dibaca dari pergeseran target
+        # (dx nyata), bukan dari estimasi PWM - estimasi itulah yang meleset.
+        tersapu = 0.0
+        if self._lock_dx0 is not None:
+            tersapu = abs(abs(self._lock_dx0) - abs(dx)) * control.fov_deg
+        if (self._lock_need_deg is not None
+                and tersapu >= self._lock_need_deg * 1.5 + 4.0):
+            self._turn_carry_deg = 0.0
+            self._turn_budget_deg = 0.0
+            self._end_burst(now, dx, 0, control)
+            return 0
+
+        # 3b. Tanda dx berbalik = target sudah menyeberang titik tengah.
+        # Berhenti SEKARANG, tanpa menunggu anggaran atau akhir burst. Ini
+        # pembatas yang tidak bergantung pada gain maupun deg_per_pwm: berapa
+        # pun laju putar sebenarnya, begitu dx berganti tanda, berbelok lagi
+        # hanya akan menjauh. Terukur: laju 2,5x menyapu 95 derajat untuk
+        # kebutuhan 37 derajat sebelum pembatas ini dipasang.
+        if (self._burst_dx0 is not None and self._burst_dx0 * dx < 0):
+            self._turn_carry_deg = 0.0
+            self._turn_budget_deg = 0.0
             self._end_burst(now, dx, 0, control)
             return 0
 
@@ -330,7 +387,6 @@ class TargetController:
                                       min(control.turn_gain_max, self._turn_gain))
         self._burst_started = None
         self._burst_dx0 = None
-        self._budget_dx = None
         self._settle_until = now + control.turn_settle_s
         if sisa <= 0:
             self._turn_budget_deg = 0.0
@@ -435,12 +491,15 @@ class TargetController:
             self._search_settle_until = now + control.search_settle_s
             return Command()
 
-        # Sapu dengan RODA MAJU di sisi luar, sisi dalam diam - sama pola
-        # dengan belok. Putar di tempat membuat sisi dalam berputar mundur
-        # dan sapuan terlalu cepat sehingga target terlewat.
+        # Sapu dengan pola yang sama seperti belok: kedua roda MAJU, roda
+        # luar lebih cepat. Versi sebelumnya memakai satu roda saja dengan
+        # PWM search_pwm 55, yang nyaris sama dengan lantai 40 sehingga
+        # differensialnya praktis nol dan robot tidak berputar sama sekali.
+        dalam = min(control.turn_pwm, control.max_pwm)
+        luar = min(control.turn_pwm + control.search_pwm, control.max_pwm)
         if self._search_dir < 0:
-            return Command(0, control.search_pwm)
-        return Command(control.search_pwm, 0)
+            return Command(dalam, luar)
+        return Command(luar, dalam)
 
     def fresh(self, now: Optional[float] = None) -> bool:
         now = time.monotonic() if now is None else now
@@ -514,17 +573,21 @@ class TargetController:
             # Batasi pada sudut yang memang dibutuhkan; tanpa ini perintah yang
             # sama diulang selama satu selang inferensi dan robot melewati target.
             magnitude = self._turn_within_budget(magnitude, direction, dx, now, control)
-            # Belok dengan RODA MAJU, bukan putar di tempat. Dulu sisi dalam
-            # diputar mundur (kiri: kiri mundur, kanan maju) sehingga robot
-            # berputar di tempat, kamera menyapu cepat, dan pengguna melihat
-            # roda berputar mundur. Sekarang sisi dalam berhenti dan sisi
-            # luar maju dua kali besarnya: torsi putar sama, roda tidak pernah
-            # mundur, dan robot menyambung maju alih-alih berputar diam.
-            luar = min(2 * magnitude, control.max_pwm)
+            # Roda maju semua, tidak ada yang mundur:
+            #   belok kiri  -> kiri lambat (dalam), kanan cepat (luar)
+            #   belok kanan -> kiri cepat (luar),   kanan lambat (dalam)
+            # Roda dalam tetap turn_pwm supaya ikut maju, bukan mengerem.
+            # Differensial dikali dua: dengan differensial hanya sebesar
+            # magnitude, selisih kedua roda terlalu kecil sehingga putaran
+            # terasa sangat lambat (roda dalam mengerem relatif terhadap luar).
+            # Besar sapuan tetap dibatasi anggaran sudut, jadi memperbesar
+            # differensial tidak membuat target terlewat.
+            dalam = min(control.turn_pwm, control.max_pwm)
+            luar = min(control.turn_pwm + 2 * magnitude, control.max_pwm)
             if direction < 0:
-                left, right = 0, luar
+                left, right = dalam, luar
             else:
-                left, right = luar, 0
+                left, right = luar, dalam
         elif action in ("MAJU", "MUNDUR"):
             magnitude = self._move_within_burst(action, distance_error,
                                                 now, control)

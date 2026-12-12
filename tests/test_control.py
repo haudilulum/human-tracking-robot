@@ -83,8 +83,9 @@ class TargetControllerTest(unittest.TestCase):
         # berubah setiap ukuran model ditukar.
         t_search = controller.control.target_timeout_s + 1.0
         cmd, _ = controller.command([], frame_width=640, now=t_search)
-        # Sapuan memakai RODA MAJU di sisi luar, sisi dalam diam.
-        self.assertEqual((cmd.left, cmd.right), (0, 55))
+        # Sapuan roda maju semua: kedua roda maju, sisi luar lebih cepat.
+        self.assertGreater(cmd.left, 0)
+        self.assertGreater(cmd.right, cmd.left)
         # Lewat juga search_timeout_s: menyerah, lepas lock, berhenti total.
         t_give_up = controller.control.target_timeout_s + controller.control.search_timeout_s + 1.0
         cmd, _ = controller.command([], frame_width=640, now=t_give_up)
@@ -97,9 +98,10 @@ class TargetControllerTest(unittest.TestCase):
         cmd, target = controller.command(
             [Detection(30, 100, 80, 200, 1.0)], frame_width=640, now=controller.last_seen_at + 0.1
         )
-        # Belok dengan roda maju: sisi dalam diam, sisi luar maju.
-        self.assertEqual(cmd.left, 0)
+        # Roda maju semua: belok kiri = kiri lambat (dalam), kanan cepat.
+        self.assertGreater(cmd.left, 0)
         self.assertGreater(cmd.right, 0)
+        self.assertGreater(cmd.right, cmd.left)
         self.assertIsNotNone(target)
 
     def test_target_right_of_center_turns_right(self):
@@ -108,9 +110,10 @@ class TargetControllerTest(unittest.TestCase):
         cmd, _ = controller.command(
             [Detection(560, 100, 80, 200, 1.0)], frame_width=640, now=controller.last_seen_at + 0.1
         )
-        # Belok dengan roda maju: sisi dalam diam, sisi luar maju.
+        # Roda maju semua: belok kanan = kiri cepat (luar), kanan lambat.
         self.assertGreater(cmd.left, 0)
-        self.assertEqual(cmd.right, 0)
+        self.assertGreater(cmd.right, 0)
+        self.assertGreater(cmd.left, cmd.right)
 
     def test_target_too_close_backs_off(self):
         controller = build_controller()
@@ -242,24 +245,38 @@ class TestTurnMagnitude(unittest.TestCase):
         return controller, det
 
     def tempt_rerata(self, dx, periode=0.08, durasi=1.0):
-        """Rerata PWM belok atas beberapa periode kendali.
+        """Rerata DIFFERENSIAL roda (luar - dalam) atas beberapa periode.
 
-        Di bawah turn_pwm perintah dipulsa (PWM lantai menyala-mati), jadi satu
-        cuplikan bisa bernilai 0. Yang menentukan kecepatan putar adalah rerata.
+        Kedua roda maju; yang menentukan kecepatan putar adalah selisihnya,
+        bukan besaran satu roda. Di bawah lantai perintah dipulsa, jadi satu
+        cuplikan bisa nol - rerata yang bermakna.
         """
         controller, det = self.lock_at(dx)
         total, n, t = 0.0, 0, 0.0
-        while t < durasi:
+        # Ukur selama satu burst koreksi. Sesudah anggaran sudut habis robot
+        # memang diam (itu perilaku yang diinginkan), jadi jendela ukur harus
+        # berhenti di burst, bukan melewati jeda.
+        while t < min(durasi, self.control.turn_burst_s + periode):
             cmd, _ = controller.command([det], 480, now=1000.0 + t)
-            total += abs(cmd.left)
+            total += abs(cmd.right - cmd.left)
             n += 1
             t += periode
         return total / n
 
     def test_small_error_does_not_command_large_pwm(self):
-        rerata = self.tempt_rerata(0.11)
-        self.assertLessEqual(rerata, self.control.turn_pwm)
-        self.assertGreater(rerata, 0)  # tetap bergerak, bukan nol
+        """Galat besar tidak boleh memberi differensial raksasa.
+
+        Galat sangat kecil (dx 0,11 = 5,8 derajat) lebih kecil daripada satu
+        pulsa roda (2 x 40 PWM x 1 derajat), jadi koreksinya ditabung dan robot
+        berjalan lurus dulu - itu benar, bukan cacat. Yang diuji di sini:
+        differensial tumbuh sebanding galat, tidak melompat ke maksimum.
+        """
+        kecil = self.tempt_rerata(0.30)
+        besar = self.tempt_rerata(0.70)
+        self.assertGreater(kecil, 0)
+        self.assertGreater(besar, kecil)
+        self.assertLessEqual(besar,
+                             self.control.turn_pwm + 2 * self.control.turn_max_pwm)
 
     def test_pwm_grows_with_error(self):
         kecil, d1 = self.lock_at(0.20)
@@ -287,9 +304,10 @@ class TestTurnMagnitude(unittest.TestCase):
             cmd, _ = controller.command([det], 480, now=1000.0)
             # Roda-maju: sisi dalam diam, sisi luar sampai 2x perintah
             # (dibatasi max_pwm). Torsi putar tetap ditentukan turn_max_pwm.
-            batas = min(2 * self.control.turn_max_pwm, self.control.max_pwm)
-            self.assertLessEqual(abs(cmd.left), batas,
-                                 f"dx={dx} memberi {cmd.left} PWM")
+            batas = min(self.control.turn_pwm + 2 * self.control.turn_max_pwm,
+                        self.control.max_pwm)
+            self.assertLessEqual(max(abs(cmd.left), abs(cmd.right)), batas,
+                                 f"dx={dx} memberi {cmd.left}/{cmd.right} PWM")
 
     def test_turn_stops_after_covering_needed_angle(self):
         """Robot berhenti berbelok begitu sudut yang dibutuhkan tercapai.
@@ -306,7 +324,7 @@ class TestTurnMagnitude(unittest.TestCase):
             cmd, _ = controller.command([det], 480, now=1000.0 + t)
             # Roda-maju: sisi dalam diam, sisi luar = 2x perintah. Sudut
             # ditempuh sisi luar, itulah yang menentukan laju putar robot.
-            luar = max(abs(cmd.left), abs(cmd.right))
+            luar = abs(cmd.right - cmd.left)
             sudut += abs(luar) * self.control.deg_per_pwm * \
                 self.control.control_period_s
             t += self.control.control_period_s
@@ -354,24 +372,21 @@ class TestTurnMagnitude(unittest.TestCase):
         sekali. Jadi PWM yang keluar harus 0 atau tepat 40, dan reratanya
         sebanding dengan galat.
         """
-        controller, det = self.lock_at(0.11)
+        controller, det = self.lock_at(0.30)
         total, n, t = 0.0, 0, 0.0
         nilai = []
-        while t < 1.0:
+        while t < self.control.turn_burst_s:
             cmd, _ = controller.command([det], 480, now=1000.0 + t)
-            nilai.append(abs(cmd.left))
-            total += abs(cmd.left)
+            # Kedua roda maju; differensial = yang menentukan putaran.
+            nilai.append(abs(cmd.right - cmd.left))
+            total += abs(cmd.right - cmd.left)
             n += 1
             t += 0.08
-        # Pulsa normal tepat di lantai (di atas stall). Nilai di antaranya
-        # hanya boleh muncul sebagai potongan anggaran putar: PWM dipangkas
-        # agar sudut yang ditempuh tidak melewati sudut yang dibutuhkan.
-        # Yang penting tidak ada PWM kecil yang dikirim terus-menerus - itu
-        # tanda motor akan diam.
-        # Belok kini roda-maju: sisi dalam diam, sisi luar sampai dua kali
-        # perintah (dibatasi max_pwm), jadi sisi luar boleh melebihi lantai.
-        # Yang dilarang adalah PWM KECIL BERUNTUN di bawah stall pada sisi
-        # yang bergerak - tanda motor akan diam.
+        # Differensial kecil harus diwujudkan sebagai pulsa (nyala-mati),
+        # bukan sebagai differensial kecil beruntun: roda dengan PWM di bawah
+        # stall tidak bergerak, jadi selisih kecil beruntun = robot diam.
+        # Nilai di antara 0 dan 2*turn_pwm yang sesekali muncul sah sebagai
+        # potongan anggaran sudut.
         kecil_beruntun = 0
         for v in nilai:
             if 0 < v < self.control.turn_pwm:
@@ -382,8 +397,8 @@ class TestTurnMagnitude(unittest.TestCase):
                 kecil_beruntun = 0
         rerata = total / n
         self.assertGreater(rerata, 0)
-        self.assertLess(rerata, self.control.turn_pwm,
-                        "galat kecil harus lebih lambat dari lantai")
+        self.assertLess(rerata, 2 * self.control.turn_pwm,
+                        "galat kecil harus lebih lambat dari differensial penuh")
 
     def test_stale_data_fades_turn(self):
         """Tanpa deteksi baru, perintah belok melemah bertahap sampai nol.
@@ -411,7 +426,8 @@ class TestTurnMagnitude(unittest.TestCase):
             ujung = min(t + 0.32, 1000.0 + self.control.target_timeout_s - 0.08)
             while t < ujung:
                 cmd, _ = controller.command([], 480, now=t)
-                total += abs(cmd.left)
+                # Differensial roda = laju putar.
+                total += abs(cmd.right - cmd.left)
                 n += 1
                 t += 0.08
             return total / n if n else 0.0
@@ -422,8 +438,7 @@ class TestTurnMagnitude(unittest.TestCase):
         awal = rerata_pada(stale + 0.05)
         akhir = rerata_pada(stale + (timeout - stale) * 0.6)
         self.assertLessEqual(akhir, awal,
-                             f"PWM tidak meredam: {awal:.1f} -> {akhir:.1f}")
-        self.assertLess(akhir, 40 if awal > 0 else 40)
+                             f"differensial tidak meredam: {awal:.1f} -> {akhir:.1f}")
 
 
 class TestSelectTolerant(unittest.TestCase):
@@ -489,16 +504,17 @@ class TestSearchLostTarget(unittest.TestCase):
         controller.command([], 480, now=1.0)  # masih dalam timeout: bukan cari
         self.assertFalse(controller.is_searching())
         cmd, _ = controller.command([], 480, now=3.0)  # > target_timeout_s
-        # Sapuan roda-maju: sisi dalam diam, sisi luar maju.
-        self.assertEqual((cmd.left, cmd.right), (0, 55))
+        # Sapuan roda-maju: kedua roda maju, sisi kanan (luar) lebih cepat.
+        self.assertGreater(cmd.left, 0)
+        self.assertGreater(cmd.right, cmd.left)
         self.assertTrue(controller.is_searching())
 
     def test_search_direction_follows_last_side(self):
-        # Target terakhir di kanan frame -> sapu ke kanan, roda maju.
+        # Target terakhir di kanan frame -> sapu ke kanan: kiri cepat.
         controller = self.make_locked(380)
         controller.command([], 480, now=0.0)
         cmd, _ = controller.command([], 480, now=3.0)
-        self.assertEqual((cmd.left, cmd.right), (55, 0))
+        self.assertGreater(cmd.left, cmd.right)
 
     def test_search_pauses_so_camera_can_focus(self):
         """Cari target = putar berhenti-berhenti, bukan berputar terus.

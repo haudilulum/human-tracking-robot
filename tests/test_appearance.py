@@ -121,8 +121,8 @@ class ControllerAppearanceGateTest(unittest.TestCase):
         )
         self.assertIsNone(selected)
         # Kandidat ditolak tidak menyegarkan target; robot lanjut mencari
-        # dengan roda maju di sisi luar.
-        self.assertEqual((cmd.left, cmd.right), (55, 0))
+        # dengan roda maju semua, sisi kiri (luar) lebih cepat.
+        self.assertGreater(cmd.left, cmd.right)
 
 
 if __name__ == "__main__":

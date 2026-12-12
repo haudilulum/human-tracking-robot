@@ -55,6 +55,14 @@ class ControlConfig:
     # Belok terlalu cepat membuat target keluar bidang pandang sebelum koreksi
     # berikutnya datang, jadi belok dibatasi lebih rendah dari max_pwm.
     turn_max_pwm: int = 80
+    # Sudut pandang horizontal kamera (derajat). Dipakai menghitung berapa
+    # derajat robot harus berputar untuk memusatkan target: |dx| * fov_deg.
+    fov_deg: float = 53.0
+    # Laju putar per satuan PWM (derajat per detik per PWM). Dipakai mengubah
+    # PWM yang diperintahkan menjadi sudut yang ditempuh, supaya robot berhenti
+    # berbelok begitu sudut yang dibutuhkan sudah tercapai - bukan terus
+    # berbelok sampai deteksi berikutnya tiba.
+    deg_per_pwm: float = 1.0
     # Setelah sekian detik tanpa deteksi baru, perintah belok diredam bertahap
     # sampai nol pada target_timeout_s. Mencegah perintah lama diulang terus
     # saat inferensi lambat sehingga robot berputar melewati target.

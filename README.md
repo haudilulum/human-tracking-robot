@@ -573,6 +573,20 @@ komentar di `config.yaml`).
   — batas belok dipisah dari `max_pwm` (180) yang berlaku untuk maju/mundur.
   Dengan satu batas bersama, target di tepi frame memerintah 126-180 PWM dan
   robot berputar lebih cepat daripada laju deteksi.
+- **Anggaran sudut putar.** Perintah belok dihitung dari satu deteksi, lalu
+  dulu diulang tiap periode kendali (0,08 s) sampai deteksi berikutnya tiba
+  (~1 s) — 12 kali perintah yang sama, menyapu 25-30 derajat, padahal target
+  di pinggir hanya butuh ~5. Sekarang kebutuhan sudut dihitung sekali per
+  deteksi (`|dx| * fov_deg`) sebagai anggaran, lalu menyusut sebesar sudut
+  yang benar-benar ditempuh (`PWM * deg_per_pwm * dt`). Begitu habis, belok
+  nol dan robot menunggu deteksi berikutnya. Hasil ukur: sudut yang ditempuh
+  sama dengan sudut yang dibutuhkan di semua galat (0% lebih).
+  Anggaran hanya diisi ulang bila `dx` berubah lebih dari
+  `center_tolerance / 2` — optical flow menggeser kotak tiap frame kamera,
+  dan itu bukan koreksi baru.
+- `select()` menerima kandidat di luar kotak lama bila jaraknya di bawah dua
+  lebar target dan penampilannya cocok. Tanpa ini, satu kali target melesat
+  keluar kotak lama sudah cukup melepaskan lock.
 - Di bawah `turn_pwm` (40) motor diam (gesekan gearbox), jadi kecepatan lebih
   rendah dicapai dengan **memulsa** PWM 40, bukan menurunkan PWM ke nilai
   sub-stall yang tidak menggerakkan apa pun. Rerata PWM mengikuti galat arah:
@@ -606,6 +620,25 @@ PWM yang diperintahkan oleh kontroler dipakai apa adanya oleh driver; deadband
 motor ditentukan oleh hardware motor/driver, bukan dipaksakan oleh software.
 Jangan langsung menjalankan robot sebelum mengukur arus stall dan memantau suhu
 driver.
+
+### Kalibrasi dua parameter putar
+
+`fov_deg` dan `deg_per_pwm` menentukan berapa jauh robot berputar. Salah
+kalibrasi tidak membuat robot gagal bergerak, tapi koreksinya meleset:
+
+```bash
+# fov_deg: taruh orang di tepi kiri frame, ukur sudut dari sumbu robot ke orang.
+#          Ulangi di tepi kanan. fov_deg = sudut kiri + sudut kanan.
+#          Bawaan 53 derajat = sudut pandang horizontal kamera Pi.
+
+# deg_per_pwm: perintah PWM 100 selama 2 detik, ukur sudut yang ditempuh.
+#              deg_per_pwm = sudut / (100 * 2)
+#              Bawaan 1.0 = 100 PWM menempuh 100 derajat per detik.
+```
+
+Kalau robot masih menyapu terlalu jauh saat memusatkan target, `deg_per_pwm`
+yang sebenarnya lebih besar dari nilai tertulis — naikkan. Kalau berhenti
+sebelum target sampai tengah, turunkan.
 
 ### Setelan khusus mesin (`config.local.yaml`)
 

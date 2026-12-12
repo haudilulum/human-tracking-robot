@@ -72,10 +72,18 @@ control:
   #   0,50 -> 55   0,70 -> 77   1,00 -> 80 (batas)
   proportional_turn: 110
   # Batas PWM belok, terpisah dari max_pwm (yang dipakai maju/mundur).
-  # Tanpa batas ini, target di tepi frame memerintah 126-180 PWM: robot
-  # berputar lebih cepat daripada laju deteksi, target keluar frame lalu
-  # hilang. Naikkan bila belok terasa lambat, turunkan bila target lepas.
+  # Tanpa batas ini, target di tepi frame memerintah 126-180 PWM.
   turn_max_pwm: 80
+  # Sudut pandang horizontal kamera, derajat. Dipakai menghitung sudut yang
+  # harus ditempuh untuk memusatkan target: |dx| x fov_deg. Kalibrasi dengan
+  # menaruh orang di tepi kiri/kanan frame lalu ukur sudutnya dari robot.
+  fov_deg: 53.0
+  # Laju putar robot, derajat per detik per satuan PWM. Dipakai mengubah PWM
+  # menjadi sudut yang ditempuh, supaya robot berhenti berbelok tepat saat
+  # sudut yang dibutuhkan tercapai - bukan terus berbelok sampai deteksi
+  # berikutnya tiba (~1 s). Kalibrasi: perintah PWM 100 selama 2 detik, ukur
+  # sudut yang ditempuh, deg_per_pwm = sudut / (100 x 2).
+  deg_per_pwm: 1.0
   # Data deteksi lebih tua dari ini diredam bertahap sampai nol pada
   # target_timeout_s. Dulu 0,6 s: perintah belok PWM penuh diulang ~0,6 s
   # lebih dulu (7 kali di 0,08 s) sebelum mulai meredam — sudut yang sudah

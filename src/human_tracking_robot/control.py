@@ -71,6 +71,18 @@ class TargetController:
         # Akumulator pulsa belok (lihat _pulsed). Nilai 0..1 menyatakan sisa
         # jatah "on" yang belum diberikan.
         self._pulse_acc: float = 0.0
+        # Anggaran putar: sudut (derajat) yang masih boleh ditempuh untuk
+        # koreksi yang sedang berjalan. Dihitung ulang setiap ada deteksi
+        # baru, lalu menyusut selama robot berputar. Tanpa ini perintah belok
+        # yang sama diulang ~12 kali (periode 0,08 s) selama satu selang
+        # inferensi ~1 s, sehingga robot menyapu 25-30 derajat dan melewati
+        # target yang cuma butuh 5 derajat.
+        self._turn_budget_deg: float = 0.0
+        self._last_turn_at: Optional[float] = None
+        # Nilai dx yang menjadi acuan anggaran putar berjalan. Anggaran hanya
+        # diisi ulang bila dx berubah berarti; kotak yang digeser optical flow
+        # tiap frame tidak dihitung sebagai koreksi baru.
+        self._budget_dx: Optional[float] = None
         self.appearance: Optional[Signature] = None
         # State mencari ulang target yang hilang lewat timeout.
         self._searching = False
@@ -101,13 +113,39 @@ class TargetController:
         return x + w / 2.0, y + h / 2.0
 
     def select(self, detections: list[Detection]) -> Optional[Detection]:
+        """Pilih deteksi yang merupakan target terkunci.
+
+        Dua tahap. Tahap pertama seperti sebelumnya: kandidat harus memuat
+        titik pusat kotak lama, jadi target yang hampir diam selalu terpilih.
+        Bila tidak ada yang memuat - target bergerak cepat atau kamera baru
+        saja berputar - tahap kedua memilih kandidat terdekat dari pusat lama
+        yang lolos gerbang penampilan, asalkan jaraknya masih wajar. Tanpa
+        tahap kedua, satu kali target melesat keluar dari kotak lama sudah
+        cukup membuat lock dilepas dan robot masuk mode mencari.
+        """
         if self.locked_box is None:
             return None
         cx, cy = self._center()
         best: Optional[Detection] = None
         best_distance = float("inf")
+        cadangan: Optional[Detection] = None
+        cadangan_jarak = float("inf")
         for det in detections:
             if not contains(det, cx, cy):
+                # Kandidat cadangan: lolos gerbang penampilan dan tidak jauh
+                # lebih dari tinggi target (satu langkah orang berjalan).
+                if self.appearance is not None and det.hist is not None:
+                    similarity = signature_similarity(self.appearance, tuple(det.hist))
+                    if similarity < self.control.appearance_threshold:
+                        continue
+                jauh = abs(det.x + det.w / 2.0 - cx) + abs(det.y + det.h / 2.0 - cy)
+                # Batas memakai lebar target, bukan tingginya: tinggi orang
+                # besar (300 px) sehingga batas itu meloloskan orang lain di
+                # ujung frame. Dua lebar target cukup untuk satu-dua frame
+                # gerak cepat, tapi tidak sampai ujung frame.
+                batas = det.w * 2.0
+                if jauh <= batas and jauh < cadangan_jarak:
+                    cadangan, cadangan_jarak = det, jauh
                 continue
             # Gerbang penampilan: orang lain yang berada di posisi sama tetap
             # ditolak kalau warna/pakaiannya berbeda dari target terkunci.
@@ -119,7 +157,7 @@ class TargetController:
             if distance < best_distance:
                 best = det
                 best_distance = distance
-        return best
+        return best if best is not None else cadangan
 
     def update(self, detection: Optional[Detection], now: Optional[float] = None) -> None:
         now = time.monotonic() if now is None else now
@@ -151,6 +189,50 @@ class TargetController:
             if similarity >= best_sim:
                 best, best_sim = det, similarity
         return best
+
+    def _turn_within_budget(self, magnitude: int, direction: float,
+                            dx: float, now: float,
+                            control: ControlConfig) -> int:
+        """Batasi putar pada sudut yang memang dibutuhkan untuk memusatkan target.
+
+        Masalah yang diperbaiki: perintah belok dihitung dari satu deteksi,
+        lalu perintah yang sama diulang tiap periode kendali (0,08 s) sampai
+        deteksi berikutnya tiba (~1 s). Selama selang itu robot menyapu sudut
+        jauh melebihi kebutuhannya, target menyeberangi titik tengah, keluar
+        frame sisi lain, dan lock hilang.
+
+        Perbaikannya: kebutuhan sudut dihitung sekali per deteksi
+        (|dx| * fov_deg), lalu dijadikan anggaran. Setiap periode kendali
+        mengurangi anggaran sebesar sudut yang benar-benar ditempuh
+        (PWM * deg_per_pwm * dt). Begitu anggaran habis, perintah belok nol -
+        robot menunggu deteksi berikutnya, bukan berputar terus.
+        """
+        # Anggaran hanya diisi ulang bila galat arah berubah berarti. Optical
+        # flow menggeser kotak tiap frame kamera; itu bukan koreksi baru, dan
+        # kalau dianggap begitu anggaran tidak pernah mengikat.
+        if (self._budget_dx is None
+                or abs(dx - self._budget_dx) > control.center_tolerance / 2.0):
+            self._budget_dx = dx
+            self._turn_budget_deg = abs(dx) * control.fov_deg
+        if self._last_turn_at is None:
+            self._last_turn_at = now
+        dt = max(0.0, now - self._last_turn_at)
+        self._last_turn_at = now
+        if self._turn_budget_deg <= 0.0:
+            return 0
+        # Sudut yang ditempuh periode ini dengan PWM yang akan diperintahkan.
+        # dt bisa 0 pada periode pertama; pakai periode kendali supaya langkah
+        # tidak nol dan anggaran tetap menyusut.
+        dt = dt if dt > 1e-6 else control.control_period_s
+        langkah = magnitude * control.deg_per_pwm * dt
+        if langkah >= self._turn_budget_deg:
+            # Anggaran habis di tengah periode: beri PWM seperlunya saja.
+            if langkah > 0:
+                magnitude = int(magnitude * self._turn_budget_deg / langkah)
+            self._turn_budget_deg = 0.0
+            return max(0, magnitude)
+        self._turn_budget_deg -= langkah
+        return magnitude
 
     def _pulsed(self, desired: float, control: ControlConfig) -> int:
         """PWM belok efektif. Di bawah turn_pwm motor diam karena gesekan
@@ -261,6 +343,9 @@ class TargetController:
             # Di bawah lantai motor diam, jadi kecepatan rendah dicapai lewat
             # pulsa — bukan dengan PWM sub-stall yang tidak menggerakkan apa pun.
             magnitude = self._pulsed(desired, control)
+            # Batasi pada sudut yang memang dibutuhkan; tanpa ini perintah yang
+            # sama diulang selama satu selang inferensi dan robot melewati target.
+            magnitude = self._turn_within_budget(magnitude, direction, dx, now, control)
             if direction < 0:
                 left, right = -magnitude, magnitude
             else:

@@ -285,6 +285,43 @@ class TestTurnMagnitude(unittest.TestCase):
             self.assertLessEqual(abs(cmd.left), self.control.turn_max_pwm,
                                  f"dx={dx} memberi {cmd.left} PWM")
 
+    def test_turn_stops_after_covering_needed_angle(self):
+        """Robot berhenti berbelok begitu sudut yang dibutuhkan tercapai.
+
+        Gejala asli: target dilock di tepi frame, robot belok untuk
+        memusatkannya, tapi berbelok terlalu jauh sehingga target keluar di
+        sisi lain dan lock hilang. Sebabnya perintah yang sama diulang tiap
+        periode kendali (0,08 s) selama satu selang deteksi (~1 s).
+        """
+        butuh = 0.30 * self.control.fov_deg
+        controller, det = self.lock_at(0.30)
+        sudut, t = 0.0, 0.0
+        while t < 1.0:
+            cmd, _ = controller.command([det], 480, now=1000.0 + t)
+            sudut += abs(cmd.left) * self.control.deg_per_pwm * \
+                self.control.control_period_s
+            t += self.control.control_period_s
+        # Toleransi satu pulsa lantai sebagai pembulatan periode terakhir.
+        self.assertLessEqual(sudut, butuh + self.control.turn_pwm
+                             * self.control.deg_per_pwm
+                             * self.control.control_period_s + 0.5)
+        self.assertAlmostEqual(sudut, butuh, delta=butuh * 0.15)
+
+    def test_large_dx_does_not_overshoot_center(self):
+        """Galat besar pun tidak menyapu melebihi sudut yang dibutuhkan."""
+        for dx in (0.50, 0.70, 1.00):
+            butuh = dx * self.control.fov_deg
+            controller, det = self.lock_at(dx)
+            sudut, t = 0.0, 0.0
+            while t < 1.5:
+                cmd, _ = controller.command([det], 480, now=1000.0 + t)
+                sudut += abs(cmd.left) * self.control.deg_per_pwm * \
+                    self.control.control_period_s
+                t += self.control.control_period_s
+            self.assertLess(sudut, butuh * 1.25,
+                            f"dx={dx}: butuh {butuh:.0f} derajat, "
+                            f"ditempuh {sudut:.0f} derajat")
+
     def test_sub_floor_turn_uses_pulses_not_slower_pwm(self):
         """Di bawah lantai, PWM dipulsa — bukan diturunkan di bawah stall.
 
@@ -302,10 +339,20 @@ class TestTurnMagnitude(unittest.TestCase):
             total += abs(cmd.left)
             n += 1
             t += 0.08
-        # Setiap pulsa harus tepat lantai atau nol, tidak ada nilai di antaranya.
+        # Pulsa normal tepat di lantai (di atas stall). Nilai di antaranya
+        # hanya boleh muncul sebagai potongan anggaran putar: PWM dipangkas
+        # agar sudut yang ditempuh tidak melewati sudut yang dibutuhkan.
+        # Yang penting tidak ada PWM kecil yang dikirim terus-menerus - itu
+        # tanda motor akan diam.
+        kecil_beruntun = 0
         for v in nilai:
-            self.assertIn(v, (0, self.control.turn_pwm),
-                          f"PWM {v} tidak di atas stall dan tidak nol")
+            if 0 < v < self.control.turn_pwm:
+                kecil_beruntun += 1
+                self.assertLess(kecil_beruntun, 2,
+                                f"PWM {v} beruntun di bawah stall: motor akan diam")
+            else:
+                kecil_beruntun = 0
+            self.assertLessEqual(v, self.control.turn_pwm)
         rerata = total / n
         self.assertGreater(rerata, 0)
         self.assertLess(rerata, self.control.turn_pwm,
@@ -346,6 +393,44 @@ class TestTurnMagnitude(unittest.TestCase):
         self.assertGreater(awal, 0)
         self.assertLess(tengah, awal)
         self.assertLess(akhir, tengah)
+
+
+class TestSelectTolerant(unittest.TestCase):
+    """Target yang bergeser cepat tidak boleh membuat lock lepas.
+
+    select() lama hanya menerima kandidat yang memuat titik pusat kotak lama.
+    Satu kali target melesat keluar - atau kamera baru selesai berputar -
+    sudah cukup melepas lock, lalu robot masuk mode mencari.
+    """
+
+    def setUp(self):
+        self.control = load_config(CONFIG_PATH).control
+
+    def make_locked(self, cx=240.0, h=300.0):
+        controller = TargetController(self.control)
+        controller.lock(cx - 40, 20, 80, h)
+        controller.last_seen_at = 1000.0
+        return controller
+
+    def test_accepts_nearby_candidate_when_box_no_longer_contains(self):
+        controller = self.make_locked(cx=240.0)
+        # Target bergeser 120 px: pusat kotak lama (240, 170) tidak lagi di
+        # dalam kotak baru, tapi jaraknya masih di bawah tinggi target.
+        jauh = Detection(240 - 40 + 120, 20, 80, 300, 0.9, None)
+        picked = controller.select([jauh])
+        self.assertIsNotNone(picked, "kandidat dekat seharusnya masih dipilih")
+
+    def test_rejects_far_candidate(self):
+        controller = self.make_locked(cx=240.0)
+        # Orang lain di ujung frame: terlalu jauh untuk dianggap target sama.
+        asing = Detection(20, 20, 80, 300, 0.9, None)
+        self.assertIsNone(controller.select([asing]))
+
+    def test_containing_candidate_still_wins(self):
+        controller = self.make_locked(cx=240.0)
+        dekat = Detection(200, 20, 80, 300, 0.9, None)
+        jauh = Detection(340, 20, 80, 300, 0.9, None)
+        self.assertIs(controller.select([jauh, dekat]), dekat)
 
 
 class TestSearchLostTarget(unittest.TestCase):

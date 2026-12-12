@@ -3,16 +3,16 @@
 
 Model tidak disimpan di git karena berukuran ~13 MB.
 
-Default repo memakai 416 (models/yolov8n-416.onnx): di Raspberry Pi 3B+ model
-640 butuh ~4,1 s/frame, sedangkan 416 ~1,75 s. File resmi Ultralytics hanya
-tersedia dalam 640, jadi 416 dibuat sekali dengan export:
+Default repo memakai 320 (models/yolov8n-320.onnx): di Raspberry Pi 3B+ model
+640 butuh ~4,1 s/frame, sedangkan 320 ~1,03 s. File resmi Ultralytics hanya
+tersedia dalam 640, jadi 320 dibuat sekali dengan export:
 
     # di laptop (butuh pip install ultralytics), lalu salin ke Pi
-    yolo export model=yolov8n.pt format=onnx imgsz=416
+    yolo export model=yolov8n.pt format=onnx imgsz=320
 
 atau di mesin yang punya ultralytics:
 
-    python3 scripts/download_model.py --imgsz 416
+    python3 scripts/download_model.py --imgsz 320
 
 Untuk model 640 resmi tanpa export (butuh CPU lebih kuat, atau naikkan
 control.target_timeout_s ke 6.0):
@@ -41,13 +41,14 @@ DEFAULT_DEST = MODELS_DIR / "yolov8n.onnx"
 MIN_BYTES = 10 * 1024 * 1024  # ~13 MB; di bawah ini berarti unduhan rusak
 UA = "Mozilla/5.0 (X11; Linux x86_64)"
 OFFICIAL_IMGSZ = 640
+REPO_IMGSZ = 320  # ukuran yang dipakai config.yaml di repo
 
 EXPORT_HINT = """\
 Export ukuran selain 640 butuh ultralytics + torch (berat untuk Pi 3B+).
 Cara yang lebih praktis: export di laptop, lalu salin hasilnya ke Pi.
     pip install ultralytics
-    yolo export model=yolov8n.pt format=onnx imgsz=416
-    scp yolov8n.onnx pi@<ip-pi>:~/human-tracking-robot/models/yolov8n-416.onnx
+    yolo export model=yolov8n.pt format=onnx imgsz=320
+    scp yolov8n.onnx pi@<ip-pi>:~/human-tracking-robot/models/yolov8n-320.onnx
 """.strip()
 
 
@@ -113,19 +114,20 @@ def export_onnx(imgsz: int, dest: Path) -> Path:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Unduh/export model deteksi orang YOLOv8n ONNX")
     parser.add_argument(
-        "--imgsz",
-        type=int,
-        default=OFFICIAL_IMGSZ,
-        help="Ukuran input model. 640 = file resmi (unduh), 320/416 = export (butuh ultralytics).",
+    "--imgsz",
+    type=int,
+    default=REPO_IMGSZ,
+        help="Ukuran input model. 640 = file resmi (unduh), 320 = export "
+             "(butuh ultralytics) dan dipakai default repo.",
     )
     args = parser.parse_args(argv)
 
     try:
         if args.imgsz == OFFICIAL_IMGSZ:
             download()
-            print("Catatan: config.yaml default memakai model 416. Untuk itu jalankan")
-            print("  python3 scripts/download_model.py --imgsz 416")
-            print("atau export di laptop lalu salin sebagai models/yolov8n-416.onnx.")
+            print("Catatan: config.yaml default memakai model 320. Untuk itu jalankan")
+            print("  python3 scripts/download_model.py --imgsz 320")
+            print("atau export di laptop lalu salin sebagai models/yolov8n-320.onnx.")
         else:
             export_onnx(args.imgsz, target_path(args.imgsz))
     except Exception as exc:  # pragma: no cover - bergantung jaringan/tool

@@ -8,8 +8,8 @@ kesalahan yang sulit dilacak. Skrip ini menulis ketiganya sekaligus ke
 `config.local.yaml` (tidak di-track git, tidak tertimpa rsync), lalu mencetak
 setelan efektif hasil `load_config`.
 
-    python3 scripts/use_imgsz.py 320      # pindah ke model 320
-    python3 scripts/use_imgsz.py 416      # balik ke default repo
+    python3 scripts/use_imgsz.py 640      # pindah ke model 640
+    python3 scripts/use_imgsz.py 320      # balik ke default repo
     python3 scripts/use_imgsz.py --show   # lihat setelan efektif sekarang
     python3 scripts/use_imgsz.py --reset  # hapus override ukuran model
 
@@ -34,8 +34,8 @@ from human_tracking_robot.config import load_config  # noqa: E402
 
 # Waktu inferensi terukur di Pi 3B+ (4 thread OpenCV) -> timeout 1,5x.
 MEASURED = {
-    320: (1.03, 1.5),
-    416: (1.78, 2.5),
+    320: (1.03, 1.5),  # default repo
+    416: (1.30, 2.0),
     640: (4.10, 6.0),
 }
 MODEL_KEYS = ("model_path", "input_width", "input_height")

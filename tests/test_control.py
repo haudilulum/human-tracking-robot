@@ -79,10 +79,14 @@ class TargetControllerTest(unittest.TestCase):
         controller.lock(200, 100, 80, 200)
         controller.last_seen_at = 0.0
         # Lewat target_timeout_s tapi masih dalam masa pencarian: berputar.
-        cmd, _ = controller.command([], frame_width=640, now=10.0)
+        # Waktu dihitung dari config, bukan angka tetap, karena timeout ikut
+        # berubah setiap ukuran model ditukar.
+        t_search = controller.control.target_timeout_s + 1.0
+        cmd, _ = controller.command([], frame_width=640, now=t_search)
         self.assertEqual((cmd.left, cmd.right), (-55, 55))
         # Lewat juga search_timeout_s: menyerah, lepas lock, berhenti total.
-        cmd, _ = controller.command([], frame_width=640, now=11.0)
+        t_give_up = controller.control.target_timeout_s + controller.control.search_timeout_s + 1.0
+        cmd, _ = controller.command([], frame_width=640, now=t_give_up)
         self.assertEqual((cmd.left, cmd.right), (0, 0))
         self.assertFalse(controller.is_locked())
 
@@ -256,9 +260,11 @@ class TestTurnMagnitude(unittest.TestCase):
     def test_stale_data_fades_turn(self):
         controller, det = self.lock_at(0.45)
         awal, _ = controller.command([det], 480, now=1000.0)
-        # Tanpa deteksi baru: perintah melemah bertahap, bukan tetap.
-        tengah, _ = controller.command([], 480, now=1000.0 + 1.2)
-        akhir, _ = controller.command([], 480, now=1000.0 + 2.2)
+        # Tanpa deteksi baru: perintah melemah bertahap, bukan tetap. Titik
+        # ukur dihitung dari config supaya tidak patah saat timeout berubah.
+        t = controller.control.target_timeout_s
+        tengah, _ = controller.command([], 480, now=1000.0 + t * 0.75)
+        akhir, _ = controller.command([], 480, now=1000.0 + t * 0.97)
         self.assertLess(abs(tengah.left), abs(awal.left))
         self.assertLess(abs(akhir.left), abs(tengah.left))
 

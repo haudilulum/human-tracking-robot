@@ -48,12 +48,12 @@ def load_model_net(model_path: str) -> cv2.dnn.Net:
     if not path.exists():
         raise DetectorUnavailableError(
             f"Model deteksi tidak ditemukan: {path}\n"
-            "Siapkan model sesuai config.yaml (default 416):\n"
-            "    python3 scripts/download_model.py --imgsz 416\n"
+            "Siapkan model sesuai config.yaml (default 320):\n"
+            "    python3 scripts/download_model.py --imgsz 320\n"
             "Model 640 resmi: python3 scripts/download_model.py, lalu ubah "
             "model_path/input_* dan target_timeout_s ke 6.0.\n"
             "Atau export di laptop (yolo export model=yolov8n.pt format=onnx "
-            "imgsz=416) dan salin sebagai models/yolov8n-416.onnx."
+            "imgsz=320) dan salin sebagai models/yolov8n-320.onnx."
         )
     net = cv2.dnn.readNetFromONNX(str(path))
     if net.empty():

@@ -14,10 +14,10 @@ class ConfigOverlayTest(unittest.TestCase):
     def test_without_overlay_uses_tracked_values(self):
         config = load_config(CONFIG_PATH)
         # Default yang di-track = setelan terukur di Pi 3B+.
-        self.assertEqual(config.detection.input_width, 416)
-        self.assertEqual(config.detection.input_height, 416)
-        self.assertEqual(config.control.target_timeout_s, 2.5)
-        self.assertTrue(str(config.detection.model_path).endswith("yolov8n-416.onnx"))
+        self.assertEqual(config.detection.input_width, 320)
+        self.assertEqual(config.detection.input_height, 320)
+        self.assertEqual(config.control.target_timeout_s, 1.5)
+        self.assertTrue(str(config.detection.model_path).endswith("yolov8n-320.onnx"))
 
     def test_overlay_replaces_only_listed_keys(self):
         base = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
@@ -61,7 +61,7 @@ class ConfigOverlayTest(unittest.TestCase):
             plain = load_config(tmp_path / "config.yaml", overlay=False)
 
         self.assertEqual(overlaid.detection.input_width, 320)
-        self.assertEqual(plain.detection.input_width, 416)
+        self.assertEqual(plain.detection.input_width, 320)
 
 
 class DistanceBandTest(unittest.TestCase):

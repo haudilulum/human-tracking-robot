@@ -70,7 +70,7 @@ echo "== cek setelan efektif di Pi"
 ssh $SSH_OPTS "$PI" "cd $DEST && PYTHONPATH=src python3 -c \"from human_tracking_robot.config import load_config; c = load_config('config.yaml'); print(f'model={c.detection.model_path} input={c.detection.input_width} timeout={c.control.target_timeout_s}')\""
 
 echo "== cek model di Pi"
-ssh $SSH_OPTS "$PI" "ls -lh $DEST/models/*.onnx 2>/dev/null || echo '!! model belum ada di Pi: jalankan scripts/download_model.py --imgsz 416 (atau salin hasil export dari laptop) lalu ulangi deploy'" || true
+ssh $SSH_OPTS "$PI" "ls -lh $DEST/models/*.onnx 2>/dev/null || echo '!! model belum ada di Pi: jalankan scripts/download_model.py --imgsz 320 (atau salin hasil export dari laptop) lalu ulangi deploy'" || true
 
 echo "== selesai. Restart layanan di Pi:"
 echo "   ssh $PI sudo systemctl restart human-tracking-robot"

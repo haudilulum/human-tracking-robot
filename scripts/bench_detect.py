@@ -8,15 +8,15 @@ Jalankan DI PI:
 
 Contoh keluaran:
 
-    model   : models/yolov8n-416.onnx (13.0 MB)
-    input   : 416x416 | threads OpenCV: 3
+    model   : models/yolov8n-320.onnx (13.0 MB)
+    input   : 320x320 | threads OpenCV: 4
     frame   : 480x360 (proses) dari kamera 640x480
-    deteksi 1 : 1743 ms  orang=1
+    deteksi 1 : 1012 ms  orang=1
     ...
-    rata-rata : 1751 ms  -> 0.57 deteksi/detik
+    rata-rata : 1030 ms  -> 0.97 deteksi/detik
 
 Angka ini yang menentukan `control.target_timeout_s` dan pilihan ukuran model:
-416 (~1,75 s) -> 2.5, 320 (~1,0 s) -> 1.5, 640 (~4,1 s) -> 6.0.
+320 (~1,0 s) -> 1.5, 640 (~4,1 s) -> 6.0.
 """
 from __future__ import annotations
 

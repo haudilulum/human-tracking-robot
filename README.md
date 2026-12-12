@@ -25,21 +25,21 @@ Keunggulan YOLOv8n vs HOG:
 - Lebih tangguh terhadap oklusi parsial.
 - Jalan di OpenCV 4 dan 5 (tidak bergantung `HOGDescriptor`).
 
-Model default repo adalah **416** (`models/yolov8n-416.onnx`, ~13 MB), karena
-di Pi 3B+ model 640 butuh ~4,1 s/frame sedangkan 416 ~1,75 s. File resmi
-Ultralytics hanya tersedia dalam 640, jadi 416 dibuat sekali dengan export:
+Model default repo adalah **320** (`models/yolov8n-320.onnx`, ~13 MB), karena
+di Pi 3B+ model 640 butuh ~4,1 s/frame sedangkan 320 ~1,03 s. File resmi
+Ultralytics hanya tersedia dalam 640, jadi 320 dibuat sekali dengan export:
 
 ```bash
 # di laptop (butuh pip install ultralytics)
-yolo export model=yolov8n.pt format=onnx imgsz=416
-scp yolov8n.onnx pi@<ip-pi>:~/human-tracking-robot/models/yolov8n-416.onnx
+yolo export model=yolov8n.pt format=onnx imgsz=320
+scp yolov8n.onnx pi@<ip-pi>:~/human-tracking-robot/models/yolov8n-320.onnx
 ```
 
 Kalau mesin yang dipakai punya ultralytics + torch, skrip ini bisa langsung
 melakukannya:
 
 ```bash
-python3 scripts/download_model.py --imgsz 416
+python3 scripts/download_model.py --imgsz 320
 ```
 
 Mau pakai model 640 resmi (CPU lebih kuat, atau timeout dinaikkan ke 6.0)?
@@ -50,7 +50,7 @@ python3 scripts/download_model.py          # menulis models/yolov8n.onnx (640)
 # set model_path: models/yolov8n.onnx, input_width/height: 640
 ```
 
-### Pindah ukuran model (320 / 416 / 640)
+### Pindah ukuran model (320 / 640)
 
 `model_path`, `input_*`, dan `target_timeout_s` harus berubah bersamaan —
 input yang tidak cocok dengan ukuran export membuat deteksi selalu kosong
@@ -59,12 +59,11 @@ tanpa pesan error. `scripts/use_imgsz.py` menulis ketiganya ke
 
 | Ukuran | Pi 3B+ (4 thread) | Deteksi/detik | `target_timeout_s` |
 |---|---|---|---|
-| 320 | ~1,03 s | ~1 | 1.5 |
-| 416 | ~1,78 s | ~0,55 | 2.5 |
+| 320 (default) | ~1,03 s | ~1 | 1.5 |
 | 640 | ~4,1 s | ~0,24 | 6.0 |
 
-320 dua kali lebih cepat, tapi orang yang jauh (lebih dari ~4 m) lebih sering
-terlewat.
+320 empat kali lebih cepat dari 640, tapi orang yang jauh (lebih dari ~4 m)
+lebih sering terlewat.
 
 ```bash
 # di laptop: export sekali (butuh ultralytics), lalu kirim
@@ -74,7 +73,7 @@ scripts/deploy_pi.sh                      # models/*.onnx ikut tersalin
 # di Pi
 .venv/bin/python scripts/use_imgsz.py 320     # pindah ke 320
 .venv/bin/python scripts/use_imgsz.py --show  # cek setelan efektif
-.venv/bin/python scripts/use_imgsz.py --reset # balik ke default repo (416)
+.venv/bin/python scripts/use_imgsz.py --reset # balik ke default repo (320)
 ```
 
 ## Wiring BCM (dua modul MX1508, 4 motor)
@@ -358,7 +357,7 @@ Skrip menjalankan `git pull --ff-only` di laptop, `rsync` ke Pi, lalu mencetak
 setelan efektif dari Pi sebagai bukti file sudah sampai:
 
 ```
-model=/home/pi/human-tracking-robot/models/yolov8n-416.onnx input=416 timeout=2.5
+model=/home/pi/human-tracking-robot/models/yolov8n-320.onnx input=320 timeout=1.5
 ```
 
 Yang **tidak** dikirim maupun dihapus: `.git`, `.venv`, `config.local.yaml`,
@@ -505,11 +504,11 @@ re-ID seperti OSNet.
 ### Kenapa gerakan terasa patah-patah / delay
 
 Penyebab utamanya **waktu inferensi**, bukan resolusi layar atau FPS kamera.
-YOLOv8n di Pi 3B+ butuh ~1,78 s per frame pada input 416 bila OpenCV memakai
-4 thread (640 = 4,1 s, 320 = 1,03 s; dengan 3 thread 416 melambat ke
-2,31 s). Artinya kotak baru terbit ~2 kali per detik, dan sebelum ada catch-up
-kotak itu juga menggambarkan orang **1,78 s yang lalu** — orang sudah berjalan
-1–2 meter saat kotaknya muncul.
+YOLOv8n di Pi 3B+ butuh ~1,03 s per frame pada input 320 bila OpenCV memakai
+4 thread (640 = 4,1 s; dengan 3 thread 320 melambat ke
+1,30 s). Artinya kotak baru terbit ~1 kali per detik, dan sebelum ada catch-up
+kotak itu juga menggambarkan orang **1,03 s yang lalu** — orang sudah berjalan
+sekitar 1 meter saat kotaknya muncul.
 
 Yang sekarang dikerjakan kode untuk menutupinya:
 
@@ -536,7 +535,7 @@ Skrip itu mencetak waktu inferensi per panggilan dan saran
 
 - `stream_fps` jauh di bawah `camera.fps` (15) → CPU penuh: turunkan
   `camera.process_width/height` (480×360 → 320×240) atau `camera.fps` ke 10.
-  Jangan turunkan `detection.threads` di bawah 4: diukur di Pi 3B+ (416),
+  Jangan turunkan `detection.threads` di bawah 4: diukur di Pi 3B+ (320),
   threads 4 = 1,78 s, 3 = 2,31 s, 2 = 3,22 s, 1 = 6,32 s.
 - `infer_ms` masih ~1700 dan gerakan masih terlalu tertinggal → pakai model
   320: `python3 scripts/download_model.py --imgsz 320`, ubah `model_path`
@@ -545,7 +544,7 @@ Skrip itu mencetak waktu inferensi per panggilan dan saran
 - `catch_up_ms` besar (ratusan ms) → frame rate kamera terlalu tinggi untuk
   CPU; turunkan `camera.fps` ke 10.
 
-Resolusi input model (416) memang berpengaruh linear terhadap delay, tetapi
+Resolusi input model (320) memang berpengaruh linear terhadap delay, tetapi
 menaikkan/menurunkan resolusi stream (480×360) tidak memperbaiki delay kotak —
 itu hanya memengaruhi beban encode dan tampilan.
 
@@ -582,7 +581,7 @@ driver.
 
 ### Setelan khusus mesin (`config.local.yaml`)
 
-`config.yaml` yang di-track sekarang sudah berisi setelan Pi 3B+ (model 416,
+`config.yaml` yang di-track sekarang sudah berisi setelan Pi 3B+ (model 320,
 `target_timeout_s` 2,5 s), jadi board itu tidak perlu overlay lagi. Pakai
 `config.local.yaml` hanya untuk nilai yang khusus satu unit dan tidak boleh ikut
 ter-commit atau tertimpa, misalnya hasil kalibrasi PWM:
@@ -758,7 +757,7 @@ Empat skrip lanjutan. Semua menulis hasilnya ke `data/eval/` atau
 
 # Tabel 4.5 + 4.6 - latensi, FPS, CPU, RAM (dari /proc, tanpa psutil)
 .venv/bin/python scripts/ukur_komputasi.py --synthetic --imgsz 640 --frames 20
-#    -> data/eval/tabel_4_5.json (320/640) dan tabel_4_6.json (416)
+#    -> data/eval/tabel_4_5.json (320/640) dan tabel_4_6.json (320)
 
 # Gambar 4.2 - grafik respons kendali (tinggi kotak, galat arah, PWM terhadap waktu)
 .venv/bin/python scripts/rekam_respons.py --kode S1 --detik 20

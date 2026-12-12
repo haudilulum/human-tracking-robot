@@ -17,19 +17,17 @@ camera:
   catch_up: true
 detection:
   # YOLOv8n COCO: lebih akurat dari HOG, mendeteksi setengah badan/terpotong.
-  # Default = setelan terukur di Raspberry Pi 3B+: 416 -> ~1,75 s/frame
-  # (640 = 4,1 s, 320 = 1,03 s).
+  # Default repo = 320, setelan terukur di Raspberry Pi 3B+: ~1,03 s/frame
+  # (640 = 4,1 s; ukuran lain perlu export ulang).
   # Jumlah anchor ditanam di graph, jadi input_width/height HARUS sama dengan
-  # ukuran saat model di-export. File 416 dibuat sekali di laptop:
-  #   yolo export model=yolov8n.pt format=onnx imgsz=416
-  # lalu disalin sebagai models/yolov8n-416.onnx. Model 640 resmi tetap bisa
-  # dipakai (python3 scripts/download_model.py) dengan menaikkan
-  # target_timeout_s ke 6.0 di bawah.
-  model_path: models/yolov8n-416.onnx
-  input_width: 416
-  input_height: 416
-  # Batas thread OpenCV. Diukur di Pi 3B+ (model 416): 4 thread = 1,78 s,
-  # 3 thread = 2,31 s, 2 thread = 3,22 s, 1 thread = 6,32 s. Jadi pakai semua
+  # ukuran saat model di-export. File 320 dibuat sekali di laptop:
+  #   yolo export model=yolov8n.pt format=onnx imgsz=320
+  # lalu disalin sebagai models/yolov8n-320.onnx.
+  model_path: models/yolov8n-320.onnx
+  input_width: 320
+  input_height: 320
+  # Batas thread OpenCV. Diukur di Pi 3B+: 4 thread = 1,03 s (model 320),
+  # 3 thread = 1,30 s, 2 thread = 1,92 s, 1 thread = 3,60 s. Jadi pakai semua
   # core; capture kamera tetap jalan karena thread itu menunggu USB, bukan CPU.
   # Turunkan ke 3 hanya kalau `stream_fps` di dashboard jatuh di bawah ~8
   # (encode JPEG kalah rebutan CPU).
@@ -41,11 +39,11 @@ control:
   # Harus lebih besar dari periode deteksi supaya motor tidak berhenti tiap
   # kali inferensi telat. Acuan: 1,5x waktu inferensi.
   #   640 di Pi 3B+ (4,1 s) -> 6.0
-  #   416 di Pi 3B+ (1,75 s) -> 2.5
-  #   320 di Pi 3B+ (1,03 s) -> 1.5
+  #   320 di Pi 3B+ (1,03 s) -> 1.5  (default repo)
   # Optical flow memperbarui kotak pada setiap frame kamera, jadi nilai ini
-  # hanya menjadi pengaman ketika frame berhenti datang.
-  target_timeout_s: 2.5
+  # hanya menjadi pengaman ketika frame berhenti datang. Untuk model 320
+  # (~1,03 s/frame) nilai 1,5 = 1,5x waktu inferensi.
+  target_timeout_s: 1.5
   # Mencari ulang target yang hilang lewat timeout: berputar di tempat
   # dengan search_pwm ke sisi terakhir target terlihat. Gerbang penampilan
   # menolak orang lain; lewat search_timeout_s robot menyerah & lepas lock.
@@ -54,7 +52,7 @@ control:
   control_period_s: 0.08
   center_tolerance: 0.10
   # Jarak dinilai dari TINGGI bounding box target di frame kerja
-  # (process_height = 360 px), bukan di input model 320/416.
+  # (process_height = 360 px), bukan di input model 320.
   # Berhenti bila tinggi kotak di 275..325 px (300 ± 25) = orang cukup dekat
   # tapi kepala+kaki masih masuk frame. Kotak > 325 px -> mundur, < 275 -> maju.
   # target + toleransi wajib < process_height, kalau tidak robot tak bisa mundur.
@@ -74,7 +72,7 @@ control:
   proportional_turn: 180
   # Data deteksi lebih tua dari ini diredam bertahap sampai nol pada
   # target_timeout_s, supaya perintah lama tidak terus diulang saat inferensi
-  # lambat (1,75 s di 416 px, 4,1 s di 640 px).
+  # lambat (1,03 s di 320 px, 4,1 s di 640 px).
   stale_turn_s: 0.6
   proportional_distance: 0.55
   left_invert: false

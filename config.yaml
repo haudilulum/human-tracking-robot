@@ -58,8 +58,21 @@ control:
   # target + toleransi wajib < process_height, kalau tidak robot tak bisa mundur.
   distance_target_height_px: 300
   distance_tolerance_px: 25
+  # PWM terendah yang menggerakkan robot maju/mundur (stall). Dulu dipakai
+  # sebagai LANTAI sehingga galat 5 px memerintah 105 PWM: robot menembus
+  # pita berhenti lalu mundur menembusnya lagi, maju-mundur tanpa henti.
+  # Sekarang hanya acuan ambang; besarnya PWM = galat x proportional_distance.
   forward_pwm: 105
   reverse_pwm: 90
+  # Histeresis pita berhenti (px tinggi kotak). Setelah berhenti, target
+  # harus keluar pita sejauh ini sebelum robot bergerak lagi.
+  distance_hysteresis_px: 20.0
+  # Burst maju/mundur dan jeda sesudahnya, alasan sama dengan burst belok:
+  # perintah yang sama tidak boleh diulang selama satu selang deteksi.
+  move_burst_s: 0.20
+  move_settle_s: 0.30
+  # PWM minimum yang benar-benar menggerakkan motor maju/mundur.
+  move_min_pwm: 45
   # PWM belok: LANTAI minimum agar motor bergerak (di bawah 40 motor diam
   # karena gesekan gearbox), bukan tambahan tetap. Besar sudut diatur
   # proportional_turn. Sebelumnya turn_pwm ditambahkan ke proportional_turn

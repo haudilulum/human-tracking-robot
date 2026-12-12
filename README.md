@@ -632,6 +632,22 @@ motor ditentukan oleh hardware motor/driver, bukan dipaksakan oleh software.
 Jangan langsung menjalankan robot sebelum mengukur arus stall dan memantau suhu
 driver.
 
+### Setelan maju/mundur
+
+```yaml
+distance_hysteresis_px: 20.0  # target harus keluar pita sejauh ini sebelum robot gerak lagi
+move_burst_s: 0.20            # satu burst maju/mundur
+move_settle_s: 0.30           # jeda wajib sesudahnya
+move_min_pwm: 45              # PWM minimum yang menggerakkan motor
+```
+
+Dulu `forward_pwm` dipakai sebagai lantai, jadi galat 5 px memerintah PWM
+105 dan robot menembus pita berhenti lalu mundur menembusnya lagi
+(maju-mundur tanpa henti). Sekarang PWM mengikuti galat
+(`galat x proportional_distance`), dan berhenti diputuskan oleh pita
+275-325 px plus histeresis 20 px. Kalau robot berhenti sebelum cukup dekat,
+turunkan `move_min_pwm` sampai motor benar-benar bergeming.
+
 ### Setelan burst belok
 
 ```yaml

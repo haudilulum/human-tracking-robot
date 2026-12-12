@@ -34,6 +34,10 @@ DEFAULT_LABELS = ("kiri", "tengah", "kanan")
 # Hasil baca dianggap basi setelah ini. Thread sensor yang macet tidak boleh
 # membuat robot terus berjalan berdasarkan angka lama.
 STALE_AFTER_S = 0.5
+# Lama PWM belok menghindar naik dari 0 ke avoid_pwm. Menghindar dengan PWM
+# penuh sejak langkah pertama membuat robot berputar lebih cepat daripada laju
+# deteksi, jadi target keluar bidang pandang dan lock hilang.
+AVOID_RAMP_S = 0.8
 
 
 class DistanceSensorProtocol(Protocol):
@@ -110,8 +114,9 @@ class DistanceGuard:
                  stop_distances_cm: Optional[Sequence[float]] = None,
                  inter_read_s: float = 0.01,
                  allow_reverse: bool = True,
-                 avoid_pwm: int = 70,
-                 clear_margin_cm: float = 10.0) -> None:
+                 avoid_pwm: int = 55,
+                 clear_margin_cm: float = 10.0,
+                 turn_pwm_floor: int = 40) -> None:
         self._sensors = list(sensors)
         self.stop_distance_cm = float(stop_distance_cm)
         if stop_distances_cm:
@@ -126,6 +131,10 @@ class DistanceGuard:
         self.allow_reverse = bool(allow_reverse)
         self.avoid_pwm = max(0, int(avoid_pwm))
         self.clear_margin_cm = float(clear_margin_cm)
+        # PWM minimum agar motor berputar (di bawah ini motor diam), dipinjam
+        # dari turn_pwm kontroler supaya menghindar tidak berhenti di PWM
+        # terlalu kecil saat ramp baru mulai.
+        self.turn_pwm_floor = max(0, int(turn_pwm_floor))
 
         self.readings: List[Optional[float]] = [None] * len(self._sensors)
         self.last_distance_cm: Optional[float] = None
@@ -133,6 +142,7 @@ class DistanceGuard:
         self.error: Optional[str] = None
         self._blocked_until = 0.0
         self._avoiding = False
+        self._avoid_started: Optional[float] = None
         self._blocked_since: Optional[float] = None
         self._last_poll: Optional[float] = None
         self._lock = threading.Lock()
@@ -229,7 +239,7 @@ class DistanceGuard:
             if clear:
                 self._reset_avoid()
                 return cmd
-            return self._avoid_command()
+            return self._avoid_command(now)
         if clear and not self.blocked(now):
             with self._lock:
                 self._blocked_since = None
@@ -239,12 +249,16 @@ class DistanceGuard:
         with self._lock:
             if self._blocked_since is None:
                 self._blocked_since = now
+            # Berhenti total selama hold_s. Setelah itu menghindar dimulai
+            # bertahap (lihat _avoid_command), supaya robot tidak berputar
+            # penuh dalam satu langkah dan kehilangan target dari frame.
             ready = (now - self._blocked_since) >= self.hold_s
             if ready:
                 self._avoiding = True
+                self._avoid_started = now
         if not ready:
             return Command(0, 0)  # berhenti dulu sebelum mulai menghindar
-        return self._avoid_command()
+        return self._avoid_command(now)
 
     def avoiding(self) -> bool:
         with self._lock:
@@ -253,6 +267,7 @@ class DistanceGuard:
     def _reset_avoid(self) -> None:
         with self._lock:
             self._avoiding = False
+            self._avoid_started = None
             self._blocked_since = None
 
     def _front_clear(self) -> bool:
@@ -266,11 +281,22 @@ class DistanceGuard:
                 return False
         return True
 
-    def _avoid_command(self) -> Command:
-        """Belok ke sisi yang lebih bebas; buntu -> mundur lurus / stop."""
+    def _avoid_command(self, now: Optional[float] = None) -> Command:
+        """Belok ke sisi yang lebih bebas; buntu -> mundur lurus / stop.
+
+        PWM naik bertahap selama AVOID_RAMP_S. Menghindar dengan PWM penuh
+        sejak langkah pertama membuat robot berputar lebih cepat daripada laju
+        deteksi, sehingga target keluar bidang pandang dan lock hilang.
+        """
+        now = time.monotonic() if now is None else now
         with self._lock:
             readings = list(self.readings)
+            started = self._avoid_started
         pwm = self.avoid_pwm
+        if started is not None:
+            elapsed = max(0.0, now - started)
+            rasio = min(1.0, elapsed / AVOID_RAMP_S) if AVOID_RAMP_S > 0 else 1.0
+            pwm = max(self.turn_pwm_floor, int(pwm * rasio))
         if len(readings) >= 3:
             left, right = readings[0], readings[-1]
             left_free = left is None or left > self.thresholds[0] + self.clear_margin_cm
@@ -368,4 +394,7 @@ def build_guard(config) -> Optional[DistanceGuard]:
         allow_reverse=cfg.allow_reverse,
         avoid_pwm=cfg.avoid_pwm,
         clear_margin_cm=cfg.clear_margin_cm,
+        # Motor diam di bawah turn_pwm; menghindar mewarisi lantai yang sama
+        # supaya ramp tidak berhenti di PWM terlalu kecil.
+        turn_pwm_floor=config.control.turn_pwm,
     )

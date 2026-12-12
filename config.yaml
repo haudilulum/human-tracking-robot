@@ -67,13 +67,20 @@ control:
   # melewati target — dengan inferensi 1,75 s perintah itu diulang ~22 kali.
   turn_pwm: 40
   max_pwm: 180
-  # Sudut belok: PWM = |dx| * proportional_turn, dibatasi max_pwm.
-  #   0,10 -> 18 (kena lantai 40)   0,30 -> 54   0,50 -> 90
-  proportional_turn: 180
+  # Sudut belok: PWM = |dx| * proportional_turn, lalu dibatasi turn_max_pwm.
+  #   0,10 -> 18 (kena lantai 40)   0,30 -> 33 (kena lantai 40)
+  #   0,50 -> 55   0,70 -> 77   1,00 -> 80 (batas)
+  proportional_turn: 110
+  # Batas PWM belok, terpisah dari max_pwm (yang dipakai maju/mundur).
+  # Tanpa batas ini, target di tepi frame memerintah 126-180 PWM: robot
+  # berputar lebih cepat daripada laju deteksi, target keluar frame lalu
+  # hilang. Naikkan bila belok terasa lambat, turunkan bila target lepas.
+  turn_max_pwm: 80
   # Data deteksi lebih tua dari ini diredam bertahap sampai nol pada
-  # target_timeout_s, supaya perintah lama tidak terus diulang saat inferensi
-  # lambat (1,03 s di 320 px, 4,1 s di 640 px).
-  stale_turn_s: 0.6
+  # target_timeout_s. Dulu 0,6 s: perintah belok PWM penuh diulang ~0,6 s
+  # lebih dulu (7 kali di 0,08 s) sebelum mulai meredam — sudut yang sudah
+  # berlebih. 0,25 s cukup untuk satu-dua koreksi lalu meredam.
+  stale_turn_s: 0.25
   proportional_distance: 0.55
   left_invert: false
   right_invert: false
@@ -107,7 +114,10 @@ sensors:
   # Menghindar: setelah hold_s, robot belok ke sisi yang lebih bebas
   # (PWM avoid_pwm) sampai jalur depan benar-benar bersih
   # (ambang + clear_margin_cm), baru melanjutkan pengejaran target.
-  avoid_pwm: 70           # PWM belok di tempat saat menghindar
+  # PWM belok di tempat saat menghindar. Diturunkan dari 70: menghindar
+  # berputar lebih cepat daripada laju deteksi, jadi target lepas dari frame
+  # dan lock hilang. Harus sepadan dengan turn_max_pwm (80).
+  avoid_pwm: 55
   clear_margin_cm: 10.0   # jarak ekstra di atas ambang = jalur bebas
 
 hardware:

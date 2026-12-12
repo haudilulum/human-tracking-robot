@@ -10,7 +10,7 @@ import yaml
 
 from human_tracking_robot.config import load_config
 from human_tracking_robot.hardware import Command
-from human_tracking_robot.safety import DistanceGuard
+from human_tracking_robot.safety import AVOID_RAMP_S, DistanceGuard
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.yaml"
 
@@ -75,6 +75,31 @@ class TestDistanceGuard(unittest.TestCase):
         guard = DistanceGuard([s], stop_distance_cm=25.0)
         guard.close()
         self.assertTrue(s.closed)
+
+    def test_avoid_pwm_ramps_instead_of_jumping(self):
+        """Menghindar harus naik bertahap, bukan PWM penuh sejak langkah awal.
+
+        PWM penuh seketika membuat robot berputar lebih cepat daripada laju
+        deteksi, sehingga target keluar bidang pandang dan lock hilang.
+        """
+        sensor = _FakeSensor(20.0)
+        guard = DistanceGuard([sensor], stop_distance_cm=25.0, hold_s=0.4,
+                              avoid_pwm=55, turn_pwm_floor=40)
+        guard.apply(Command(100, 100), now=1.0)          # mulai berhenti
+        awal = guard.apply(Command(100, 100), now=1.5)   # mulai menghindar
+        self.assertTrue(guard.avoiding())
+        self.assertLess(abs(awal.left), 55)              # belum PWM penuh
+        self.assertGreaterEqual(abs(awal.left), 40)      # tapi sudah bergerak
+        penuh = guard.apply(Command(100, 100), now=3.0)  # ramp selesai
+        self.assertEqual(abs(penuh.left), 55)
+
+    def test_avoid_floor_prevents_dead_motor(self):
+        """Ramp tidak boleh turun di bawah turn_pwm_floor (motor jadi diam)."""
+        guard = DistanceGuard([_FakeSensor(20.0)], stop_distance_cm=25.0,
+                              hold_s=0.1, avoid_pwm=80, turn_pwm_floor=40)
+        guard.apply(Command(100, 100), now=1.0)
+        out = guard.apply(Command(100, 100), now=1.15)
+        self.assertGreaterEqual(abs(out.left), 40)
 
     def test_status_payload(self):
         guard = DistanceGuard([_FakeSensor(18.34)], stop_distance_cm=25.0)
@@ -263,10 +288,25 @@ class TestAvoidance(unittest.TestCase):
         sensors = [_FakeSensor(kiri), _FakeSensor(tengah), _FakeSensor(kanan)]
         kwargs.setdefault("hold_s", 0.2)
         kwargs.setdefault("avoid_pwm", 70)
+        kwargs.setdefault("turn_pwm_floor", 40)
         guard = DistanceGuard(sensors, stop_distance_cm=25.0,
                               stop_distances_cm=[18, 25, 18],
                               inter_read_s=0, **kwargs)
         return guard, sensors
+
+    def advance(self, guard, cmd, start, detik):
+        """Maju bertahap seperti loop kontrol nyata (langkah < hold_s).
+
+        apply() memanggil poll() yang memperbarui _blocked_until; lompatan
+        waktu besar membuat hold terpicu ulang dan ramp menghindar mulai dari
+        nol lagi. Loop nyata memanggil tiap ~0,08 s, jadi uji pun begitu.
+        """
+        out = cmd
+        t = start
+        while t < start + detik - 1e-9:
+            t = min(t + 0.1, start + detik)
+            out = guard.apply(cmd, now=t)
+        return out, t
 
     def test_stop_first_then_avoid_toward_free_side(self):
         guard, _ = self.make(80.0, 15.0, 70.0)
@@ -274,16 +314,21 @@ class TestAvoidance(unittest.TestCase):
         out = guard.apply(Command(100, 100), now=1.0)
         self.assertEqual((out.left, out.right), (0, 0))
         self.assertFalse(guard.avoiding())
-        # Setelah hold lewat: belok ke kiri (sisi lebih bebas) ->
-        # motor kiri mundur, kanan maju (belok di tempat).
-        out = guard.apply(Command(100, 100), now=1.3)
-        self.assertEqual((out.left, out.right), (-70, 70))
+        # Setelah hold lewat: mulai menghindar, arah kiri (sisi lebih bebas),
+        # tapi PWM masih naik bertahap (ramp), belum 70.
+        out, t = self.advance(guard, Command(100, 100), 1.2, 0.1)
         self.assertTrue(guard.avoiding())
+        self.assertLess(out.left, 0)          # kiri mundur = belok kiri
+        self.assertGreater(out.right, 0)
+        self.assertLess(abs(out.left), 70)    # belum PWM penuh
+        # Ramp selesai (AVOID_RAMP_S): baru PWM penuh.
+        out, _ = self.advance(guard, Command(100, 100), t, AVOID_RAMP_S + 0.1)
+        self.assertEqual((out.left, out.right), (-70, 70))
 
     def test_turns_right_when_right_is_freer(self):
         guard, _ = self.make(10.0, 15.0, 80.0)
         guard.apply(Command(100, 100), now=1.0)
-        out = guard.apply(Command(100, 100), now=1.3)
+        out, _ = self.advance(guard, Command(100, 100), 1.0, 0.2 + AVOID_RAMP_S + 0.1)
         self.assertEqual((out.left, out.right), (70, -70))
 
     def test_avoid_persists_until_front_clear(self):
@@ -291,9 +336,10 @@ class TestAvoidance(unittest.TestCase):
         # ambang + margin (35) -> tetap menghindar, jangan langsung maju lagi.
         guard, sensors = self.make(80.0, 15.0, 70.0)
         guard.apply(Command(100, 100), now=1.0)
-        guard.apply(Command(100, 100), now=1.3)
+        _, penuh = self.advance(guard, Command(100, 100), 1.0,
+                                0.2 + AVOID_RAMP_S + 0.1)
         sensors[1].value = 30.0
-        out = guard.apply(Command(100, 100), now=1.6)
+        out, _ = self.advance(guard, Command(100, 100), penuh, 0.3)
         self.assertEqual((out.left, out.right), (-70, 70))
         # Tengah 40 cm > 35 -> jalur depan bersih -> kontrol normal lagi.
         sensors[1].value = 40.0
@@ -304,7 +350,7 @@ class TestAvoidance(unittest.TestCase):
     def test_dead_end_reverses_away(self):
         guard, _ = self.make(5.0, 10.0, 5.0)
         guard.apply(Command(100, 100), now=1.0)
-        out = guard.apply(Command(100, 100), now=1.3)
+        out, _ = self.advance(guard, Command(100, 100), 1.0, 0.2 + AVOID_RAMP_S + 0.1)
         self.assertEqual((out.left, out.right), (-70, -70))
 
     def test_dead_end_without_reverse_stops(self):
@@ -317,7 +363,7 @@ class TestAvoidance(unittest.TestCase):
         # Kiri tidak bergema (None = jauh), kanan masih tertutup -> belok kiri.
         guard, _ = self.make(None, 15.0, 12.0)
         guard.apply(Command(100, 100), now=1.0)
-        out = guard.apply(Command(100, 100), now=1.3)
+        out, _ = self.advance(guard, Command(100, 100), 1.0, 0.2 + AVOID_RAMP_S + 0.1)
         self.assertEqual((out.left, out.right), (-70, 70))
 
     def test_stale_data_never_turns(self):

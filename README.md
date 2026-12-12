@@ -123,8 +123,9 @@ halangan yang tidak terlihat itu. `safety.py` membaca tiga HC-SR04 (kiri,
 tengah, kanan) dan menerapkan penghindaran di jalur perintah motor:
 
 ```
-halangan terdeteksi -> BERHENTI selama hold_s
-                     -> BELOK ke sisi yang lebih bebas (avoid_pwm)
+halangan terdeteksi -> BERHENTI selama hold_s (0,4 s)
+                     -> BELOK ke sisi yang lebih bebas, PWM naik bertahap
+                        0 -> avoid_pwm selama AVOID_RAMP_S (0,8 s)
                      -> terus menghindar sampai jalur depan > ambang + margin
                      -> lanjut pengejaran target
 kedua sisi tertutup  -> MUNDUR lurus menjauhi halangan (bila allow_reverse)
@@ -136,7 +137,10 @@ Perilaku ini diterapkan setelah `controller.command()` dan sebelum
 
 Dua setelan baru di blok `sensors:`:
 
-- `avoid_pwm: 70` — PWM belok di tempat saat menghindar.
+- `avoid_pwm: 55` — PWM belok di tempat saat menghindar; dicapai bertahap
+  selama `AVOID_RAMP_S` (0,8 s), bukan seketika. PWM penuh sejak langkah
+  pertama membuat robot berputar lebih cepat daripada laju deteksi sehingga
+  target keluar frame dan lock hilang. Lantai ramp = `control.turn_pwm`.
 - `clear_margin_cm: 10.0` — jarak ekstra di atas ambang yang dianggap
   "jalur benar-benar bebas"; tanpa margin, robot berhenti-maju berulang
   di tepi ambang (histeresis).
@@ -565,10 +569,14 @@ komentar di `config.yaml`).
 - Gerak maju/mundur proporsional terhadap galat jarak, tetapi tidak pernah di
   bawah lantai `forward_pwm`/`reverse_pwm` — di bawah itu motor tidak bergerak
   sama sekali, sehingga galat kecil akan membuat robot diam di tempat.
-- PWM belok ditahan minimal `turn_pwm` selama galat arah masih di luar
-  `center_tolerance`, lalu diredam bertahap setelah data deteksi lebih tua dari
-  `stale_turn_s` dan habis tepat di `target_timeout_s`. Tanpa redaman, satu
-  perintah belok diulang ~13 kali selama satu selang inferensi dan robot
+- PWM belok = `|dx| * proportional_turn` (110), ditahan minimal `turn_pwm`
+  (40) dan dibatasi `turn_max_pwm` (80) — batas belok dipisah dari `max_pwm`
+  (180) yang berlaku untuk maju/mundur. Dengan satu batas bersama, target di
+  tepi frame memerintah 126-180 PWM dan robot berputar lebih cepat daripada
+  laju deteksi.
+- Perintah belok diredam bertahap setelah data deteksi lebih tua dari
+  `stale_turn_s` (0,25 s) dan habis tepat di `target_timeout_s`. Tanpa redaman,
+  satu perintah belok diulang ~13 kali selama satu selang inferensi dan robot
   menyeberang melewati target.
 - Tidak ada target yang cocok selama `target_timeout_s`: motor berputar mencari
   (`search_pwm`), lalu berhenti total setelah `search_timeout_s`.
@@ -599,6 +607,7 @@ ter-commit atau tertimpa, misalnya hasil kalibrasi PWM:
 control:
   turn_pwm: 95
   proportional_distance: 0.6
+  turn_max_pwm: 95
 ```
 
 `load_config()` membaca `config.yaml` lalu menimpanya dengan `config.local.yaml` bila ada. Hanya kunci yang ditulis di overlay yang berubah; sisanya tetap mengikuti versi yang di-track, sehingga opsi baru dari repo otomatis ikut terpakai. File ini masuk `.gitignore`, jadi tidak pernah ikut ter-commit atau tertimpa sinkronisasi, dan perintah jalan tetap sama:

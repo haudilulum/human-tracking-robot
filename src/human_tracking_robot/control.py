@@ -219,7 +219,11 @@ class TargetController:
             # memerintah ~100 PWM dan robot menyeberang melewati target.
             magnitude = int(abs(dx) * control.proportional_turn)
             magnitude = max(magnitude, control.turn_pwm)
-            magnitude = min(magnitude, control.max_pwm)
+            # Belok dibatasi turn_max_pwm, BUKAN max_pwm. Dengan max_pwm 180,
+            # target di tepi frame (dx 0.7) memerintah 126 PWM; robot berputar
+            # begitu cepat sehingga target keluar bidang pandang sebelum
+            # koreksi berikutnya datang (inferensi ~1 s), lalu hilang.
+            magnitude = min(magnitude, control.turn_max_pwm)
             # Data deteksi yang menua tidak boleh dipakai terus-menerus: dengan
             # inferensi ~1,75 s, perintah yang sama diulang puluhan kali dan
             # robot berputar jauh melewati target. Redam perlahan setelah

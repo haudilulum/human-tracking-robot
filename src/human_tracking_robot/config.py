@@ -51,6 +51,10 @@ class ControlConfig:
     proportional_distance: float
     left_invert: bool
     right_invert: bool
+    # Batas PWM khusus belok, terpisah dari max_pwm (yang dipakai maju/mundur).
+    # Belok terlalu cepat membuat target keluar bidang pandang sebelum koreksi
+    # berikutnya datang, jadi belok dibatasi lebih rendah dari max_pwm.
+    turn_max_pwm: int = 80
     # Setelah sekian detik tanpa deteksi baru, perintah belok diredam bertahap
     # sampai nol pada target_timeout_s. Mencegah perintah lama diulang terus
     # saat inferensi lambat sehingga robot berputar melewati target.

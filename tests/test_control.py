@@ -257,6 +257,20 @@ class TestTurnMagnitude(unittest.TestCase):
         self.assertLessEqual(abs(cmd.left), self.control.max_pwm)
         self.assertLessEqual(abs(cmd.right), self.control.max_pwm)
 
+    def test_turn_never_exceeds_turn_max_pwm(self):
+        """Belok dibatasi turn_max_pwm, bukan max_pwm.
+
+        max_pwm (180) berlaku untuk maju/mundur. Kalau belok ikut memakai
+        batas itu, target di tepi frame memerintah 126-180 PWM: robot berputar
+        lebih cepat daripada laju deteksi sehingga target keluar frame.
+        """
+        self.assertLess(self.control.turn_max_pwm, self.control.max_pwm)
+        for dx in (0.11, 0.30, 0.50, 0.70, 1.00):
+            controller, det = self.lock_at(dx)
+            cmd, _ = controller.command([det], 480, now=1000.0)
+            self.assertLessEqual(abs(cmd.left), self.control.turn_max_pwm,
+                                 f"dx={dx} memberi {cmd.left} PWM")
+
     def test_stale_data_fades_turn(self):
         controller, det = self.lock_at(0.45)
         awal, _ = controller.command([det], 480, now=1000.0)

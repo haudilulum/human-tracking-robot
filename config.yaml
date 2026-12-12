@@ -49,11 +49,11 @@ control:
   # menolak orang lain; lewat search_timeout_s robot menyerah & lepas lock.
   search_pwm: 55
   # Mencari target TIDAK berputar terus: berputar sambil kamera bergerak
-  # membuat gambar blur, model tidak menemukan apa pun, jadi robot berputar
-  # makin cepat dan makin buta. Putar 0,30 s lalu diam 0,70 s - duty 30%,
-  # rerata putar ~17 PWM, dan setiap jeda pasti ada frame tajam.
-  search_burst_s: 0.30
-  search_settle_s: 0.70
+  # membuat gambar blur, model tidak menemukan apa pun. Putar 0,20 s lalu
+  # diam 1,0 s - duty ~17%, rerata putar ~9 PWM, dan setiap jeda pasti
+  # menghasilkan satu-dua frame tajam untuk inferensi ~1 s.
+  search_burst_s: 0.20
+  search_settle_s: 1.00
   # Sapuan penuh 360 derajat pada duty 30% butuh ~20 detik, bukan 8.
   search_timeout_s: 20.0
   control_period_s: 0.08
@@ -76,8 +76,11 @@ control:
   distance_hysteresis_px: 20.0
   # Burst maju/mundur dan jeda sesudahnya, alasan sama dengan burst belok:
   # perintah yang sama tidak boleh diulang selama satu selang deteksi.
-  move_burst_s: 0.20
-  move_settle_s: 0.30
+  # Maju/mundur: duty burst tinggi supaya robot tetap laju, dengan jeda
+  # cukup untuk satu frame (target mengikuti robot, posisi berubah lambat,
+  # jadi jeda boleh lebih pendek daripada jeda pencarian).
+  move_burst_s: 0.30
+  move_settle_s: 0.20
   # PWM minimum yang benar-benar menggerakkan motor maju/mundur.
   move_min_pwm: 45
   # PWM belok: LANTAI minimum agar motor bergerak (di bawah 40 motor diam
@@ -109,7 +112,10 @@ control:
   # lebih dulu (7 kali di 0,08 s) sebelum mulai meredam — sudut yang sudah
   # berlebih. 0,25 s cukup untuk satu-dua koreksi lalu meredam.
   stale_turn_s: 0.25
-  proportional_distance: 0.55
+  # Dulu 0,55: galat 100 px hanya memerintah 55 PWM sehingga maju terasa
+  # lama. Naikkan supaya maju tegas; pita berhenti + histeresis yang menjaga
+  # agar tidak menembus, bukan besaran PWM.
+  proportional_distance: 1.10
   left_invert: false
   right_invert: false
   # Kemiripan histogram torso minimal saat mengunci ulang target.

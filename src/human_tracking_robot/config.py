@@ -81,8 +81,8 @@ class ControlConfig:
     # Lama satu burst maju/mundur dan jeda sesudahnya. Sama alasannya dengan
     # burst belok: deteksi ~1 s sedangkan periode kendali 0,08 s, sehingga
     # perintah yang sama diulang ~12 kali dan robot menembus pita berhenti.
-    move_burst_s: float = 0.20
-    move_settle_s: float = 0.30
+    move_burst_s: float = 0.30
+    move_settle_s: float = 0.20
     # PWM terendah yang benar-benar menggerakkan robot maju/mundur (stall).
     # Perintah di bawah ini menghasilkan PWM 0, bukan dipaksa naik ke lantai:
     # memaksa lantai untuk galat kecil itulah yang membuat robot menembus
@@ -109,8 +109,8 @@ class ControlConfig:
     # search_pwm, jadi putaran lambat tapi setiap jeda pasti menghasilkan
     # frame tajam. Dengan 30% x 55 PWM kira-kira 16 derajat per detik,
     # sapuan penuh 360 derajat butuh ~22 detik -> search_timeout_s 20.
-    search_burst_s: float = 0.30
-    search_settle_s: float = 0.70
+    search_burst_s: float = 0.20
+    search_settle_s: float = 1.00
 
 
 @dataclass

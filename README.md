@@ -636,19 +636,33 @@ driver.
 
 ```yaml
 search_pwm: 55         # PWM putar saat menyapu
-search_burst_s: 0.30   # lama satu sapuan
-search_settle_s: 0.70  # jeda diam sesudahnya
+search_burst_s: 0.20   # lama satu sapuan
+search_settle_s: 1.00  # jeda diam sesudahnya
 search_timeout_s: 20.0 # menyerah & lepas lock
 ```
 
 Berputar terus-menerus saat mencari adalah kesalahan: kamera ikut bergerak,
 gambar blur, model tidak menemukan apa pun, robot berputar makin cepat dan
-makin buta. Sekarang putar 0,30 s lalu **wajib diam 0,70 s** (duty 30%),
-supaya setiap siklus menghasilkan setidaknya satu frame tajam. Pada
-`search_pwm` 55, rerata putar turun ke ~17 PWM.
+makin buta. Sekarang putar 0,20 s lalu **wajib diam 1,0 s** (duty ~24%,
+rerata putar ~13 PWM), supaya setiap jeda menghasilkan setidaknya satu frame
+tajam untuk inferensi ~1 s.
 
-Kalau robot terlalu lama menyapu, naikkan `search_burst_s` - jangan
-`search_pwm`, karena itu memblur kamera lagi.
+Kalau masih blur, TURUNKAN `search_burst_s` atau naikkan `search_settle_s`
+satu detik penuh per langkah. JANGAN sentuh `search_pwm` - itulah yang
+menggerakkan kamera.
+
+### Kecepatan maju
+
+```yaml
+proportional_distance: 1.10  # dulu 0,55: galat 100 px hanya 55 PWM
+move_burst_s: 0.30
+move_settle_s: 0.20          # duty maju 60%
+```
+
+Maju lama karena dua hal: galat 100 px hanya memerintah 55 PWM
+(`proportional_distance` 0,55), dan duty burst hanya 40%. Sekarang galat
+100 px memerintah 110 PWM dan duty 60%. Robot tetap tidak menembus pita
+berhenti karena itu tugas histeresis 20 px, bukan tugas PWM yang kecil.
 
 ### Setelan maju/mundur
 

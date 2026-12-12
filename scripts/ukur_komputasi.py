@@ -1,6 +1,15 @@
 #!/usr/bin/env python3
 """Ukur latensi, FPS, CPU, dan RAM deteksi untuk Tabel 4.5 dan 4.6.
 
+Dua tabel, dua pertanyaan:
+
+    Tabel 4.5  perbandingan dua ukuran masukan model (320 vs 640) pada frame
+               yang sama -> jalankan dua kali dengan --imgsz 320 lalu --imgsz 640
+    Tabel 4.6  angka setelan aktif dari config.yaml -> jalankan tanpa --imgsz
+
+Ukur di Pi dengan kamera sungguhan (tanpa --synthetic) supaya angka masuk akal
+untuk laporan. --synthetic hanya untuk memeriksa skrip jalan.
+
 Menjalankan detektor pada frame kamera (atau sintetis bila kamera tidak ada)
 beberapa kali, lalu melaporkan rerata dan simpangan baku. Metrik CPU dan RAM
 dibaca dari /proc (tanpa psutil) supaya jalan di Pi yang pasangannya minimal.

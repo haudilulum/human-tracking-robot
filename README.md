@@ -617,6 +617,21 @@ PYTHONPATH=src python3 -c "from human_tracking_robot.config import load_config; 
 
 Tiga skrip untuk mengisi durasi, jumlah frame, dan jumlah anotasi per sesi.
 
+Perekaman dijalankan dengan **program robot dihentikan** (`systemctl stop`).
+Kamera harus diam: frame yang akan dianotasi manual tidak boleh bergerak, dan
+latensi deteksi tidak boleh tercampur beban kendali motor. Kondisi tiap sesi
+karena itu menjelaskan variasi yang dihadapkan ke detektor, bukan perilaku
+robot:
+
+- S1 pencahayaan terang, target berjalan lambat
+- S2 pencahayaan redup, target berjalan lambat
+- S3 jarak awal target 1-3 m
+- S4 kecepatan target lambat lalu sedang
+- S5 dua orang dalam bidang pandang
+
+Pengujian perilaku robot (Tabel 4.4-4.6) memakai kode skenario yang sama tapi
+dijalankan terpisah dengan robot bergerak dan target dikunci dari dasbor.
+
 ```bash
 # 1. rekam satu sesi (hentikan layanan dulu agar kamera tidak dipakai ganda)
 sudo systemctl stop human-tracking-robot
@@ -751,17 +766,24 @@ Empat skrip lanjutan. Semua menulis hasilnya ke `data/eval/` atau
 #    Di Pi dengan GPIO sungguhan: jalankan tanpa --mock
 #    Dasbor yang sedang berjalan diuji lewat HTTP: --host http://localhost:8000
 
-# Tabel 4.3 - precision, recall, F1, latensi per skenario x metode (IoU 0.5)
-#    butuh data/frame/<sesi> dan data/label/<sesi> dari langkah Tabel 3.2
+# Tabel 4.3 - precision, recall, F1, latensi per SESI x metode (IoU 0.5)
+#    Evaluasi frame-level: frame diam dari Tabel 3.2 (robot berhenti).
+#    Metrik = kemampuan detektor membaca citra, BUKAN perilaku robot.
+#    Latensi = waktu proses per frame berkas, bukan latensi sistem saat jalan.
 .venv/bin/python scripts/eval_deteksi.py --sesi S1 S2 S3 S4 S5
-#    -> data/eval/tabel_4_3.csv
+#    -> data/eval/tabel_4_3.csv  (10 baris: 5 sesi x 2 metode)
+#    Baseline HOG+SVM perlu dilatih sekali dari anotasi yang sama:
+.venv/bin/python scripts/eval_deteksi.py --sesi S1 --latih-baseline
 
 # Tabel 4.4 + 4.6 - satu baris per trial, lalu rekap rerata ± SD
-.venv/bin/python scripts/rekap_trial.py --log data/trial/S1-AI-01.json
-.venv/bin/python scripts/rekap_trial.py --trial S1-AI-01 --rmse 14.2 \
+.venv/bin/python scripts/rekap_trial.py --log data/trial/S1-01.json
+.venv/bin/python scripts/rekap_trial.py --trial S1-01 --rmse 14.2 \
     --fps 11.2 --latency 89 --sukses 1
-#    -> data/trial/tabel_4_4.csv + ringkasan per skenario x metode
-#    Nama trial: <skenario>-<metode>-<nomor>, metode AI atau Baseline
+#    -> data/trial/tabel_4_4.csv + ringkasan per skenario
+#    Nama trial: <skenario>-<nomor>, 5 skenario x 10 ulangan = 50 baris.
+#    Metode tidak masuk nama trial: hanya metode usulan yang mengendalikan
+#    robot. Baseline HOG tidak bisa jalan real-time (6x lebih lambat), jadi
+#    hanya dipakai di Tabel 4.3 yang tidak menuntut waktu nyata.
 #    Log JSON minimal: {"galat_px": [...], "fps":, "latency_ms":, "sukses":}
 
 # Tabel 4.5 + 4.6 - latensi, FPS, CPU, RAM (dari /proc, tanpa psutil)
@@ -775,11 +797,17 @@ Empat skrip lanjutan. Semua menulis hasilnya ke `data/eval/` atau
 #    Gambar ulang dari CSV: --plot data/respons/S1.csv
 ```
 
-Trial lengkap: 2 metode x 5 skenario x 10 pengulangan = 100 baris, masing-masing
-satu berkas log. `eval_deteksi.py` mencocokkan kotak dengan IoU 0.5 secara
-greedy satu-ke-satu (satu prediksi hanya boleh cocok ke satu ground truth).
-Detektor pembanding HOG dilewati dengan pesan jelas bila skimage/sklearn tidak
-terpasang, karena OpenCV 5.x menghapus `cv2.HOGDescriptor`.
+Jumlah baris per tabel:
+
+- Tabel 4.3: 10 baris (5 sesi x 2 metode). Sumber: frame diam Tabel 3.2.
+- Tabel 4.4: 50 baris (5 skenario x 10 ulangan). Sumber: trial robot bergerak.
+- Tabel 4.6: ringkasan Tabel 4.4, satu kolom (metode usulan).
+
+`eval_deteksi.py` mencocokkan kotak dengan IoU 0.5 secara greedy satu-ke-satu
+(satu prediksi hanya boleh cocok ke satu ground truth). Detektor pembanding HOG
+dilewati dengan pesan jelas bila skimage/sklearn tidak terpasang, karena
+OpenCV 5.x menghapus `cv2.HOGDescriptor`; pasang `scikit-image` dan
+`scikit-learn` bila baris Baseline di Tabel 4.3 mau diisi.
 
 ## Pengujian
 

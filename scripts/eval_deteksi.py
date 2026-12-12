@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Evaluasi deteksi per skenario (Tabel 4.3): precision, recall, F1, latensi.
+"""Evaluasi deteksi per sesi (Tabel 4.3): precision, recall, F1, latensi.
 
 Membandingkan detektor AI (YOLOv8n ONNX) dengan detektor pembanding HOG+SVM
 pada frame yang sama, terhadap anotasi manual YOLO.
+
+Evaluasi frame-level, bukan perilaku robot. Frame berasal dari rekaman Tabel 3.2
+yang diambil dengan program robot dihentikan, jadi angka di sini mengukur
+kemampuan detektor membaca citra. Latensi = waktu proses per frame berkas,
+bukan latensi sistem saat robot bergerak. Evaluasi perilaku robot ada di
+Tabel 4.4-4.6 lewat scripts/rekam_respons.py dan rekap_trial.py.
 
 Struktur yang dibaca (hasil scripts/ambil_frame_anotasi.py):
 
@@ -13,6 +19,7 @@ Jalankan dari akar repo:
 
     .venv/bin/python scripts/eval_deteksi.py
     .venv/bin/python scripts/eval_deteksi.py --sesi S1 S2 --iou 0.5
+    .venv/bin/python scripts/eval_deteksi.py --sesi S1 --latih-baseline
 
 Keluaran: baris siap salin ke Tabel 4.3 + data/eval/tabel_4_3.csv
 
@@ -247,7 +254,7 @@ def metrik(counter):
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Evaluasi deteksi per skenario (Tabel 4.3)")
+    ap = argparse.ArgumentParser(description="Evaluasi deteksi per sesi (Tabel 4.3)")
     ap.add_argument("--sesi", nargs="+", default=list(SESI))
     ap.add_argument("--iou", type=float, default=0.5)
     ap.add_argument("--imgsz", type=int, choices=[320, 640], default=None,
@@ -255,7 +262,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=str(ROOT / "data" / "eval"))
     ap.add_argument("--frame", default=str(ROOT / "data" / "frame"),
                     help="akar folder frame; untuk Tabel 4.3 pakai frame dari "
-                         "sesi uji robot bergerak, mis. data/frame_uji")
+                         "lain, mis. data/frame_salinan (default: data/frame)")
     ap.add_argument("--label", default=str(ROOT / "data" / "label"),
                     help="akar folder anotasi pasangan folder --frame")
     ap.add_argument("--latih-baseline", action="store_true",

@@ -182,7 +182,7 @@ class TargetControllerTest(unittest.TestCase):
         h = controller.control.distance_target_height_px
         controller.lock(30, 100, 80, h)
         controller.last_seen_at = 1000.0
-        run, longest, prev = 0, 0, False
+        run, longest = 0, 0
         for i in range(120):
             cmd, _ = controller.command(
                 [Detection(30, 100, 80, h, 1.0)], frame_width=640,
@@ -190,11 +190,38 @@ class TargetControllerTest(unittest.TestCase):
             on = bool(cmd.left or cmd.right)
             run = run + 1 if on else 0
             longest = max(longest, run)
-            prev = on
         durasi = longest * controller.control.control_period_s
         self.assertGreaterEqual(
             durasi, controller.control.turn_pulse_s - 1e-9,
             f"pulsa terpanjang hanya {durasi:.2f}s, harus >= turn_pulse_s")
+
+    def test_forward_pwm_brakes_as_band_approaches(self):
+        """Makin dekat pita berhenti, PWM maju makin kecil - bukan tetap penuh.
+
+        Deteksi di Pi datang tiap ~1,5 s, jadi robot bergerak BUTA selama
+        itu. Kalau PWM hanya ditentukan galat sekarang, robot melaju penuh
+        melewati pita sebelum satu pun deteksi baru datang memberitahunya,
+        lalu deteksi berikutnya menyuruh mundur - osilasi maju-mundur.
+        Rem prediktif memperhitungkan jarak yang AKAN ditempuh selama
+        latensi itu.
+        """
+        controller = build_controller()
+        h = controller.control.distance_target_height_px
+        pwm = {}
+        for galat in (150, 60, 25):
+            c = build_controller()
+            c.lock(200, 200, 80, h - galat)
+            c.last_seen_at = 1000.0
+            nilai = 0
+            for i in range(10):
+                cmd, _ = c.command(
+                    [Detection(200, 200, 80, h - galat, 1.0)], 480,
+                    now=1000.0 + i * c.control.control_period_s)
+                nilai = max(nilai, cmd.left)
+            pwm[galat] = nilai
+        self.assertGreater(pwm[150], pwm[60],
+                           f"harus melambat mendekati pita: {pwm}")
+        self.assertGreater(pwm[60], pwm[25], f"harus melambat lagi: {pwm}")
 
     def test_target_too_close_backs_off(self):
         controller = build_controller()

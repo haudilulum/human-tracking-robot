@@ -133,6 +133,11 @@ class ControlConfig:
     # memaksa lantai untuk galat kecil itulah yang membuat robot menembus
     # pita berhenti lalu mundur menembusnya lagi (oskilosi).
     move_min_pwm: int = 45
+    # Selang deteksi (detik): berapa lama robot bergerak BUTA sebelum kamera
+    # memberi posisi baru. Dipakai rem prediktif supaya robot tidak melaju
+    # penuh melewati pita berhenti. Ukur dari UI ("Deteksi ... ms"): 1520 ms
+    # -> 1,52. Naikkan bila inferensi makin lambat.
+    detect_latency_s: float = 1.50
     # Setelah sekian detik tanpa deteksi baru, perintah belok diredam bertahap
     # sampai nol pada target_timeout_s. Mencegah perintah lama diulang terus
     # saat inferensi lambat sehingga robot berputar melewati target.

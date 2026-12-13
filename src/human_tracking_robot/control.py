@@ -102,6 +102,18 @@ class TargetController:
         # gerbang berbasis kotak mencegah burst diulang pada data yang sama.
         self._last_move_box: Optional[tuple] = None
         self._last_move_at: float = -1e9
+        # Perkiraan px per (PWM x detik) untuk rem prediktif, dipelajari dari
+        # pergeseran tinggi kotak antar deteksi. Nilai awal konservatif; makin
+        # sering robot bergerak, makin tepat.
+        # px per (PWM x detik). Orde besarnya: robot menempuh ~120 px dalam
+        # 1,5 s pada PWM 110 -> ~0,7. Nilai ini hanya titik awal; gain
+        # diperbarui dari pergeseran kotak nyata setiap deteksi.
+        self._px_gain: float = 0.5
+        self._px_gain_samples: int = 0
+        # Tinggi kotak dan waktu saat pengukuran terakhir dipakai.
+        self._last_move_h: Optional[float] = None
+        self._last_move_t: float = -1e9
+        self._move_pwm_sum: float = 0.0
         # Anggaran putar: sudut (derajat) yang masih boleh ditempuh untuk
         # koreksi yang sedang berjalan. Dihitung ulang setiap ada deteksi
         # baru, lalu menyusut selama robot berputar. Tanpa ini perintah belok
@@ -575,11 +587,47 @@ class TargetController:
             self._move_started = None
             self._move_settle_until = now + control.move_settle_s
             return 0
-        desired = abs(distance_error) * control.proportional_distance
+        # REM PREDIKTIF. Deteksi datang tiap ~1,5 s di Pi, jadi robot bergerak
+        # BUTA selama itu. Kalau galat sekarang masih jauh, melaju penuh
+        # membuat robot melewati pita berhenti sebelum satu pun deteksi baru
+        # datang memberitahunya - lalu deteksi berikutnya menyuruh mundur, dan
+        # sebaliknya. Osilasi yang dilaporkan.
+        #
+        # Karena itu jarak yang AKAN ditempuh selama satu selang deteksi ikut
+        # diperhitungkan: berhenti bila galat sekarang ditambah jarak itu
+        # sudah melewati pita. Ini meniru rem di depan lampu merah, bukan
+        # baru mengerem setelah melewatinya.
+        px_ke_pita = max(0.0, abs(distance_error) - control.distance_tolerance_px)
+        if px_ke_pita <= 1e-9:
+            return 0
+        # px per (PWM*detik) diperkirakan dari respons sebelumnya; tanpa riwayat
+        # pakai nilai awal konservatif.
+        px_per_pwm_s = self._px_gain
+        # Laju yang boleh dipakai agar berhenti tepat di pita:
+        boleh_pwm = px_ke_pita / max(px_per_pwm_s * control.detect_latency_s, 1e-3)
+        desired = min(abs(distance_error) * control.proportional_distance,
+                      boleh_pwm)
         magnitude = self._move_pwm(desired, control)
         if magnitude:
             self._last_move_box = self.locked_box
             self._last_move_at = now
+            self._move_pwm_sum += magnitude * control.control_period_s
+        # Pelajari px per PWM-detik dari gerak nyata. Hanya dari data SEGAR:
+        # memakai kotak basi berarti mengaitkan pergeseran lama dengan PWM
+        # sekarang, dan gain jadi kacau.
+        h = self.last_height
+        if (h is not None and self._last_move_h is not None
+                and now - self.last_seen_at <= control.stale_turn_s
+                and self._move_pwm_sum > 1e-6):
+            dp = abs(self._last_move_h - h)
+            if dp > 1e-6:
+                contoh = dp / self._move_pwm_sum
+                # Rata-rata bergerak: satu pengukuran bisa terganggu gerak target.
+                self._px_gain = 0.7 * self._px_gain + 0.3 * contoh
+                self._px_gain_samples += 1
+        if h is not None:
+            self._last_move_h = h
+            self._move_pwm_sum = 0.0
         return magnitude
 
     def _pulsed(self, desired: float, control: ControlConfig,

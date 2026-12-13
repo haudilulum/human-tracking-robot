@@ -109,6 +109,10 @@ control:
   move_settle_s: 0.20
   # PWM minimum yang benar-benar menggerakkan motor maju/mundur.
   move_min_pwm: 45
+  # Selang deteksi (detik). Robot bergerak buta selama ini sebelum kamera
+  # memberi posisi baru, jadi rem prediktif memperhitungkannya. Dari UI:
+  # "Deteksi 0.60 fps (1520 ms)" -> 1.52. Naikkan bila inferensi lebih lambat.
+  detect_latency_s: 1.50
   # PWM belok: LANTAI minimum agar motor bergerak (di bawah 40 motor diam
   # karena gesekan gearbox), bukan tambahan tetap. Besar sudut diatur
   # proportional_turn. Sebelumnya turn_pwm ditambahkan ke proportional_turn

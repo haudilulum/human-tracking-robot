@@ -170,6 +170,32 @@ class TargetControllerTest(unittest.TestCase):
         self.assertTrue(maju, "target jauh harus memajukan robot")
         self.assertTrue(belok, "target di pinggir harus tetap membelokkan")
 
+    def test_turn_pulse_lasts_long_enough_to_move_motor(self):
+        """Pulsa belok WAJIB bertahan turn_pulse_s, bukan satu periode.
+
+        Satu periode kendali (0,08 s) hanya membuat motor berkedut: gesekan
+        statis gearbox belum kalah dan roda tidak menggelinding. Regresi ini
+        pernah terjadi - latch terhapus saat refactor urutan belok, dan duty
+        jatuh ke 15% tanpa satu tes pun gagal.
+        """
+        controller = build_controller()
+        h = controller.control.distance_target_height_px
+        controller.lock(30, 100, 80, h)
+        controller.last_seen_at = 1000.0
+        run, longest, prev = 0, 0, False
+        for i in range(120):
+            cmd, _ = controller.command(
+                [Detection(30, 100, 80, h, 1.0)], frame_width=640,
+                now=1000.0 + i * controller.control.control_period_s)
+            on = bool(cmd.left or cmd.right)
+            run = run + 1 if on else 0
+            longest = max(longest, run)
+            prev = on
+        durasi = longest * controller.control.control_period_s
+        self.assertGreaterEqual(
+            durasi, controller.control.turn_pulse_s - 1e-9,
+            f"pulsa terpanjang hanya {durasi:.2f}s, harus >= turn_pulse_s")
+
     def test_target_too_close_backs_off(self):
         controller = build_controller()
         # centered horizontally, but very tall -> too close

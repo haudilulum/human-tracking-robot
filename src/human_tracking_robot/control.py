@@ -787,6 +787,15 @@ class TargetController:
             magnitude = self._pulsed(float(desired), control)
             magnitude, _ = self._turn_within_budget(magnitude, direction,
                                                    dx, now, control)
+            # Latch pulsa: satu periode kendali (0,08 s) terlalu pendek untuk
+            # mengalahkan gesekan statis gearbox - motor berkedut lalu diam.
+            # Pulsa yang sudah mulai WAJIB bertahan turn_pulse_s. Refactor
+            # sebelumnya menghapus ini tanpa sengaja dan duty belok jatuh.
+            if now < self._pulse_until and self._pulse_pwm:
+                magnitude = self._pulse_pwm
+            elif magnitude:
+                self._pulse_until = now + control.turn_pulse_s
+                self._pulse_pwm = magnitude
             if magnitude:
                 # Pulsa keluar: deteksi ini sudah terpakai. Tunggu frame baru
                 # sebelum boleh menembak lagi.

@@ -63,7 +63,9 @@ control:
   # Burst pendek + jeda panjang: setiap putaran harus diikuti diam yang cukup
   # untuk setidaknya satu frame inferensi (~1 s di Pi 3B+). Duty 14% -> sapuan
   # lambat tapi kamera selalu punya frame tajam untuk diperiksa.
-  search_burst_s: 0.20
+  # Cap durasi burst. 0,20 s memotong sapuan 30 derajat menjadi 24 (laju
+  # 120 deg/s), jadi sudut per siklus lebih kecil dari yang dirancang.
+  search_burst_s: 0.40
   # Jeda diam setelah sapuan. HARUS > satu siklus inferensi (~1,7 s di model
   # 320 Pi): 1,20 s membuat robot berputar lagi SEBELUM deteksi dari sapuan
   # pertama selesai diproses, jadi target baru terlihat sementara robot
@@ -72,7 +74,14 @@ control:
   # Sapuan penuh 360 derajat pada duty 30% butuh ~20 detik, bukan 8.
   # Sapuan 9 derajat per 1,2 detik jeda = ~7 derajat/detik; 360 derajat
   # butuh ~52 detik. Timeout harus memberi ruang satu putaran penuh.
-  search_timeout_s: 55.0
+  # Safety net saja. Sapuan berhenti karena sudut (search_full_deg), bukan
+  # timer. 55 s terlalu pendek: 12 siklus x (0,25 putar + 3,5 diam) = 45 s,
+  # jadi timer lama memotong tepat sebelum 360 - dilaporkan berhenti di
+  # 300-320 derajat.
+  search_timeout_s: 120.0
+  # Sapuan pencarian berhenti tepat setelah satu putaran penuh, dihitung dari
+  # sudut PWM yang benar-benar keluar.
+  search_full_deg: 360.0
   control_period_s: 0.08
   center_tolerance: 0.10
   # Jarak dinilai dari TINGGI bounding box target di frame kerja
@@ -122,6 +131,10 @@ control:
   # kunci "anggaran habis". Kalau target tidak bergeser sama sekali setelah
   # sekian pulsa, deg_per_pwm jelas meleset jauh; melanjutkan blokir hanya
   # membuat robot diam permanen dengan status BELOK.
+  # Batas umur acuan sudut sebelum membuka koreksi baru. Dulu memakai jumlah
+  # pulsa, tapi cabang "anggaran habis" tidak pernah memancarkan pulsa ->
+  # penghitung mustahil naik -> robot diam permanen dengan status BELOK.
+  turn_give_up_s: 1.0
   turn_give_up_pulses: 3
   # Sudut yang disapu per burst saat mencari target hilang, derajat.
   # 9 derajat = ~1/6 frame; cukup menggeser pandangan tanpa blur total.

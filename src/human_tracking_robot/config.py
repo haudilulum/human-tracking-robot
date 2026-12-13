@@ -93,6 +93,11 @@ class ControlConfig:
     # setelah sekian pulsa, kalibrasi deg_per_pwm jelas meleset jauh dan
     # melanjutkan blokir hanya membuat robot diam permanen. 6 pulsa x 0,08 s
     # = 0,5 detik perintah; masih di bawah satu siklus inferensi.
+    # Batas umur acuan sudut sebelum membuka koreksi baru (detik). Sebelumnya
+    # memakai jumlah pulsa, TAPI cabang "anggaran habis" tidak pernah
+    # memancarkan pulsa sehingga penghitung tidak pernah naik -> robot diam
+    # permanen dengan status BELOK. Waktu selalu maju, jadi aman.
+    turn_give_up_s: float = 1.0
     turn_give_up_pulses: int = 3
     # Histeresis pita berhenti jarak (px tinggi kotak). Target harus keluar
     # pita sejauh ini sebelum robot bergerak lagi, kalau tidak robot berhenti-
@@ -124,7 +129,11 @@ class ControlConfig:
     # per detik, jadi 360 derajat butuh ~52 detik. Timeout harus memberi
     # ruang untuk itu; kalau tidak robot menyerah sebelum menyelesaikan
     # satu putaran penuh.
-    search_timeout_s: float = 55.0
+    # Sapuan pencarian berhenti tepat setelah satu putaran penuh, dihitung
+    # dari sudut PWM yang benar-benar keluar. Timer buta berhenti di ~320
+    # derajat karena cap burst_s + jeda tidak pernah menyapu 360.
+    search_full_deg: float = 360.0
+    search_timeout_s: float = 90.0
     # Mencari target yang hilang tidak boleh berputar terus-menerus: kamera
     # bergerak => gambar blur => model tidak menemukan apa pun, jadi robot
     # berputar makin cepat tanpa henti. Putar sebentar, lalu DIAM cukup lama

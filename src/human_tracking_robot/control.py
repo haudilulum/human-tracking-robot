@@ -153,7 +153,19 @@ class TargetController:
         # Berapa pulsa keluar sejak acuan sudut ditetapkan. Dipakai memutus
         # kunci "anggaran habis" ketika target tidak bergeser sama sekali.
         self._pulses_since_ref: int = 0
+        # Waktu acuan sudut ditetapkan. PENTING: jangan pakai
+        # _pulses_since_ref sebagai syarat buka-koreksi-baru. Penghitung itu
+        # HANYA naik ketika pulsa benar-benar keluar, sedangkan cabang
+        # "anggaran habis" justru tidak pernah mengeluarkan pulsa - jadi
+        # syarat itu tidak pernah tercapai dan robot diam permanen dengan
+        # status BELOK. Waktu selalu maju, jadi aman.
+        self._ref_at: float = -1e9
         self._search_settle_until: float = 0.0
+        # Sudut yang sudah disapu pencarian pada putaran ini. Timer buta
+        # berhenti sebelum 360 derajat karena cap burst + jeda tidak
+        # menghasilkan sapuan penuh; akumulator ini membuat sapuan berhenti
+        # tepat setelah satu putaran.
+        self._search_deg: float = 0.0
 
     def lock(self, x: float, y: float, w: float, h: float,
              hist: Optional[Sequence[float]] = None) -> None:
@@ -330,6 +342,7 @@ class TargetController:
             self._lock_dx0 = dx
             self._lock_need_deg = galat_deg
             self._pulses_since_ref = 0
+            self._ref_at = now
             return magnitude, galat_deg
 
         # Tanda dx berbalik = target sudah menyeberang titik tengah. Robot
@@ -432,11 +445,16 @@ class TargetController:
             self._pulse_acc = 0.0
             if abs(dx) <= control.center_tolerance:
                 return 0, 0.0
-            if self._pulses_since_ref >= control.turn_give_up_pulses:
+            # Acuan ini sudah berumur cukup lama sementara target masih di
+            # luar toleransi -> buka koreksi baru dari posisi sekarang.
+            # Berbasis waktu, bukan jumlah pulsa: cabang ini tidak pernah
+            # memancarkan pulsa sehingga penghitung pulsa mustahil naik.
+            if now - self._ref_at >= control.turn_give_up_s:
                 self._lock_dx0 = dx
                 self._lock_need_deg = galat_deg
                 self._burst_deg = 0.0
                 self._pulses_since_ref = 0
+                self._ref_at = now
                 return magnitude, galat_deg
             return 0, 0.0
         sisa = self._lock_need_deg - tersapu
@@ -566,6 +584,7 @@ class TargetController:
             self._searching = True
             self._search_started = None
             self._search_settle_until = 0.0
+            self._search_deg = 0.0
 
         # Putar berhenti-berhenti, bukan terus-menerus. Berputar tanpa jeda
         # membuat gambar blur sehingga model tidak menemukan target sama
@@ -580,6 +599,14 @@ class TargetController:
         burst_s = (control.search_burst_deg / laju) if laju > 1e-9 \
             else control.search_burst_s
         burst_s = min(max(burst_s, 0.05), control.search_burst_s)
+        # Satu putaran penuh lalu berhenti. Timer buta berhenti sebelum 360:
+        # cap burst_s (0,20 s) memotong sapuan 30 derajat menjadi 24, dan
+        # search_timeout_s habis di sekitar 320 derajat - persis yang
+        # dilaporkan di lapangan. Sudut diakumulasi dari PWM yang benar-benar
+        # keluar, jadi tidak bergantung pada tebakan waktu.
+        if self._search_deg >= control.search_full_deg - 1e-9:
+            self.unlock()
+            return Command()
         if self._search_started is None:
             self._search_started = now
         if now - self._search_started >= burst_s:
@@ -593,6 +620,10 @@ class TargetController:
         # search_pwm sengaja rendah: berputar terlalu cepat membuat gambar
         # blur, model tidak menemukan siapa pun, robot menyapu melewati target.
         besar = min(control.search_pwm, control.max_pwm)
+        # Akumulasi sudut nyata per tick kendali (0,08 s). Dipakai untuk
+        # berhenti tepat setelah 360 derajat.
+        self._search_deg += 2.0 * besar * control.deg_per_pwm \
+            * control.control_period_s
         if self._search_dir < 0:
             return Command(-besar, besar)
         return Command(besar, -besar)
@@ -681,7 +712,13 @@ class TargetController:
                 # diam, robot tampak tidak mau belok). Lantai ini memaksa
                 # minimal satu pulsa per ~4 periode, jadi duty 25% dan robot
                 # tetap mengoreksi dalam ~0,3 s.
-                laju = max(laju, 0.25 * 2.0 * control.turn_pwm * rr)
+                # Faktor 0,25 dulu dipilih saat turn_pwm 40 (lantai 20 deg/s).
+                # Setelah turn_pwm naik ke 60 lantainya jadi 30 deg/s dan
+                # menelan galat kecil maupun sedang: galat 0,20 dan 0,45 sama
+                # sama berhenti di 30 deg/s, jadi PWM tidak lagi sebanding
+                # galat. 0,15 memberi lantai 18 deg/s - masih cukup untuk
+                # keluar dari akumulator dalam ~4 periode.
+                laju = max(laju, 0.15 * 2.0 * control.turn_pwm * rr)
                 laju = min(laju, control.turn_rate_max_dps)
                 desired = min(desired, laju / (2.0 * rr))
             # Data deteksi yang menua tidak boleh dipakai terus-menerus: dengan

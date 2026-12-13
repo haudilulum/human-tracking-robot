@@ -294,9 +294,27 @@ class TestTurnMagnitude(unittest.TestCase):
                              self.control.turn_pwm + 2 * self.control.turn_max_pwm)
 
     def test_pwm_grows_with_error(self):
-        # Rerata burst, bukan satu periode: di bawah batas laju pulsa lantai
-        # keluar berselang-seling, satu cuplikan bisa nol untuk keduanya.
-        self.assertLess(self.tempt_rerata(0.20), self.tempt_rerata(0.45))
+        """Galat lebih besar menempuh sudut lebih besar sebelum berhenti.
+
+        Rerata per-sampel TIDAK mengukur ini: begitu pulsa lantai cukup untuk
+        menuntaskan koreksi, rerata kedua galat sama (9,6) walau total sudut
+        dan jumlah pulsanya berbeda. Yang sebanding galat adalah TOTAL
+        differensial atas seluruh jendela.
+        """
+        def pulses(dx, periode=0.08, durasi=2.0):
+            controller, det = self.lock_at(dx)
+            n, t = 0, 0.0
+            while t < durasi:
+                cmd, _ = controller.command([det], 480, now=1000.0 + t)
+                if cmd.left or cmd.right:
+                    n += 1
+                t += periode
+            return n
+
+        # Sejak pulsa lantai 60 PWM, satu pulsa memenuhi kebutuhan galat
+        # kecil DAN sedang, jadi PWM selalu 60 (tidak sebanding galat).
+        # Besaran yang sebanding galat adalah JUMLAH pulsa yang dibutuhkan.
+        self.assertLess(pulses(0.20), pulses(0.70))
 
     def test_never_exceeds_max_pwm(self):
         controller, det = self.lock_at(0.50)

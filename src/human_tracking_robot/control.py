@@ -798,7 +798,25 @@ class TargetController:
             # sebelah yang mutar, robot tidak bergerak". Poros memberi gaya
             # putar dua kali lipat dan pusat putar tepat di tengah robot.
             besar = min(magnitude, control.max_pwm)
-            if direction < 0:
+            # Target JAUH: jangan berputar di tempat. Poros murni membuat
+            # robot berputar tanpa pernah mendekat, sehingga jarak tidak
+            # pernah berkurang dan robot "berhenti" walau target masih jauh -
+            # persis yang dilaporkan (147 px padahal target 300 px).
+            # Kalau jarak masih di luar pita, gabungkan belok dengan maju:
+            # roda LUAR lebih cepat, roda DALAM tetap maju. Hasilnya busur
+            # yang mendekat sekaligus memusatkan target.
+            if action == "BELOK" and distance_error < -control.distance_tolerance_px:
+                # Roda dalam TIDAK boleh nol: roda yang menyeret lantai
+                # memakan seluruh gaya putar (pelajaran dari versi poros).
+                # Lantai maju = ambang gerak, jadi kedua roda menggelinding.
+                lambat = max(control.forward_pwm, control.turn_pwm)
+                cepat = min(lambat + besar, control.max_pwm)
+                if direction < 0:
+                    # Target di kiri: belok kiri sambil maju.
+                    left, right = lambat, cepat
+                else:
+                    left, right = cepat, lambat
+            elif direction < 0:
                 left, right = -besar, besar
             else:
                 left, right = besar, -besar

@@ -94,20 +94,26 @@ class TargetControllerTest(unittest.TestCase):
 
     def test_target_left_of_center_turns_left(self):
         controller = build_controller()
-        controller.lock(30, 100, 80, 200)
+        # Tinggi kotak = tepat di pita jarak. Kalau kotak LEBIH PENDEK dari
+        # target (target masih jauh), robot sengaja memakai busur - maju
+        # sambil belok - dan itu diuji test_target_far_arcs_forward.
+        controller.lock(30, 100, 80,
+                        controller.control.distance_target_height_px)
         # Belok dibatasi LAJU SUDUT (22 derajat/detik), jadi periode pertama
         # bisa nol: PWM yang diizinkan (11) di bawah lantai stall (40), dan
         # pulsa lantai baru keluar setelah akumulator penuh. Yang benar
         # diukur adalah rerata burst, bukan satu cuplikan.
         kiri = kanan = 0
         target = None
+        h = controller.control.distance_target_height_px
         for i in range(12):
             cmd, target = controller.command(
-                [Detection(30, 100, 80, 200, 1.0)], frame_width=640,
+                [Detection(30, 100, 80, h, 1.0)], frame_width=640,
                 now=controller.last_seen_at + 0.1 + i * 0.08)
             kiri += cmd.left
             kanan += cmd.right
-            self.assertEqual(cmd.left, -cmd.right)
+            if cmd.left or cmd.right:
+                self.assertEqual(cmd.left, -cmd.right)
         # Belok kiri = POROS: roda kiri mundur, kanan maju sama besar.
         self.assertLess(kiri, 0)
         self.assertGreater(kanan, 0)
@@ -115,19 +121,44 @@ class TargetControllerTest(unittest.TestCase):
 
     def test_target_right_of_center_turns_right(self):
         controller = build_controller()
-        controller.lock(560, 100, 80, 200)
+        controller.lock(560, 100, 80,
+                        controller.control.distance_target_height_px)
         # Rerata burst: di bawah batas laju, pulsa lantai keluar berselang.
         kiri = kanan = 0
+        h = controller.control.distance_target_height_px
         for i in range(12):
             cmd, _ = controller.command(
-                [Detection(560, 100, 80, 200, 1.0)], frame_width=640,
+                [Detection(560, 100, 80, h, 1.0)], frame_width=640,
                 now=controller.last_seen_at + 0.1 + i * 0.08)
             kiri += cmd.left
             kanan += cmd.right
-            self.assertEqual(cmd.left, -cmd.right)
+            if cmd.left or cmd.right:
+                self.assertEqual(cmd.left, -cmd.right)
         # Belok kanan = POROS: roda kiri maju, kanan mundur sama besar.
         self.assertGreater(kiri, 0)
         self.assertLess(kanan, 0)
+
+    def test_target_far_arcs_forward(self):
+        """Target jauh + di pinggir: MAJU sambil belok, bukan poros.
+
+        Gejala asli: robot berhenti walau target masih jauh, karena
+        box_action memprioritaskan BELOK dan poros murni tidak pernah
+        mendekat - jarak tidak berkurang sehingga robot hanya berputar.
+        """
+        controller = build_controller()
+        h = controller.control.distance_target_height_px // 2  # jauh
+        controller.lock(560, 100, 80, h)
+        maju = belok = False
+        for i in range(40):
+            cmd, _ = controller.command(
+                [Detection(560, 100, 80, h, 1.0)], frame_width=640,
+                now=controller.last_seen_at + 0.1 + i * 0.08)
+            if cmd.left > 0 and cmd.right > 0:
+                maju = True
+                if cmd.left != cmd.right:
+                    belok = True
+        self.assertTrue(maju, "target jauh harus memajukan robot")
+        self.assertTrue(belok, "target di pinggir harus tetap membelokkan")
 
     def test_target_too_close_backs_off(self):
         controller = build_controller()

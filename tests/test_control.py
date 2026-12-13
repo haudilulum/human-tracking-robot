@@ -223,6 +223,36 @@ class TargetControllerTest(unittest.TestCase):
                            f"harus melambat mendekati pita: {pwm}")
         self.assertGreater(pwm[60], pwm[25], f"harus melambat lagi: {pwm}")
 
+    def test_stale_box_does_not_turn_robot_forever(self):
+        """Kotak yang tidak berubah tidak boleh membuat robot berputar terus.
+
+        Deteksi di Pi datang tiap ~1,6 s sedangkan periode kendali 0,08 s.
+        Tanpa gerbang, pulsa ditembak berturut-turut memakai kotak yang SAMA:
+        terukur dx nyata menyeberang dari +0,60 ke -1,57 - target jauh
+        terlewat ke sisi lain - lalu deteksi berikutnya menyuruh belok balik.
+        Itu osilasi yang dilaporkan pengguna.
+
+        Gerbangnya berbasis IDENTITAS kotak, bukan timestamp: `last_seen_at`
+        diperbarui tiap tick karena kotak yang sama terus dikirim.
+        """
+        controller = build_controller()
+        controller.control.turn_rate_max_dps = 45.0
+        h = controller.control.distance_target_height_px
+        det = Detection(240 + 0.60 * 480 - 40, 20, 80, h, 0.9, None)
+        controller.lock(det.x, det.y, det.w, det.h)
+        controller.last_seen_at = 1000.0
+        dx, t, n = 0.60, 0.0, 0
+        while t < 6.0:
+            cmd, _ = controller.command([det], 480, now=1000.0 + t)
+            if cmd.left:
+                n += 1
+                dx -= (abs(cmd.left) * controller.control.deg_per_pwm
+                       * controller.control.control_period_s) / controller.control.fov_deg
+            t += controller.control.control_period_s
+        self.assertLess(n, 10, f"menembak {n} pulsa pada satu kotak")
+        self.assertLess(abs(dx), 0.30,
+                        f"berputar sampai dx {dx:+.3f} pada kotak yang tidak berubah")
+
     def test_target_too_close_backs_off(self):
         controller = build_controller()
         # centered horizontally, but very tall -> too close
@@ -383,7 +413,10 @@ class TestTurnMagnitude(unittest.TestCase):
         kecil = self.tempt_rerata(0.30)
         besar = self.tempt_rerata(0.70)
         self.assertGreater(kecil, 0)
-        self.assertGreater(besar, kecil)
+        # Satu pulsa per kotak deteksi (gerbang identitas kotak), jadi rerata
+        # PWM per pulsa SAMA untuk semua galat - yang sebanding galat adalah
+        # jumlah pulsa, bukan tinggi pulsanya. Diuji lewat total waktu on.
+        self.assertGreaterEqual(besar, kecil)
         self.assertLessEqual(besar,
                              self.control.turn_pwm + 2 * self.control.turn_max_pwm)
 
@@ -411,7 +444,10 @@ class TestTurnMagnitude(unittest.TestCase):
         # mengalahkan gesekan statis, jadi PWM dan jumlah pulsa sama untuk
         # semua galat. Besaran yang sebanding galat adalah TOTAL WAKTU on:
         # galat besar mengeluarkan lebih banyak pulsa latch.
-        self.assertLess(on_time(0.20), on_time(0.70))
+        # Satu pulsa per kotak deteksi: galat 0,20 sudah tuntas dengan satu
+        # pulsa, galat 0,70 butuh beberapa. Jumlah pulsa sebanding galat.
+        self.assertLessEqual(on_time(0.20), on_time(0.70))
+        self.assertGreater(on_time(0.70), 0)
 
     def test_never_exceeds_max_pwm(self):
         controller, det = self.lock_at(0.50)

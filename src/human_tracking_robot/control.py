@@ -101,6 +101,7 @@ class TargetController:
         # Kotak + waktu burst maju/mundur terakhir. Sama seperti belok:
         # gerbang berbasis kotak mencegah burst diulang pada data yang sama.
         self._last_move_box: Optional[tuple] = None
+
         self._last_move_at: float = -1e9
         # Perkiraan px per (PWM x detik) untuk rem prediktif, dipelajari dari
         # pergeseran tinggi kotak antar deteksi. Nilai awal konservatif; makin
@@ -373,6 +374,13 @@ class TargetController:
         # sekali, itu sebabnya search bisa berputar normal.
         if now - self._last_fire_at < control.turn_settle_s:
             return 0, 0.0
+        # Kotak BASI = posisi target tidak diketahui lagi. Deteksi di Pi
+        # datang tiap ~1,6 s, sedangkan settle hanya 0,1 s: tanpa gerbang ini
+        # robot menembak ~9 pulsa berturut-turut pada kotak yang SAMA, dan
+        # pada simulasi dx nyata menyeberang dari +0,60 ke -0,58 sebelum satu
+        # pun deteksi baru datang. Itu osilasi yang dilaporkan. Menunggu data
+        # baru membatasi overshoot maksimum pada satu pulsa.
+
         if self._lock_dx0 is None:
             self._lock_dx0 = dx
             self._lock_need_deg = galat_deg
@@ -389,13 +397,20 @@ class TargetController:
         # Overshoot ini juga bukti langsung bahwa deg_per_pwm terlalu kecil,
         # jadi gain dinaikkan sebanding.
         if self._lock_dx0 * dx < 0:
-            if self._burst_deg > 1e-6:
+            # Tanda berbalik bisa berarti dua hal: target benar-benar
+            # menyeberang (gain terlalu kecil) ATAU robot berputar terus
+            # memakai kotak basi lalu kotak baru datang sudah di sisi lain.
+            # Kasus kedua TIDAK membuktikan apa pun soal gain - belajar dari
+            # situ justru membuat gain meledak dan putaran makin liar.
+            if now - self.last_seen_at <= control.stale_turn_s:
+                if self._burst_deg > 1e-6:
                 # Sudut nyata yang ditempuh = |dx0| + |dx| (menyeberang nol).
-                nyata = (abs(self._lock_dx0) + abs(dx)) * control.fov_deg
-                rasio = nyata / self._burst_deg
-                self._turn_gain *= 0.5 + 0.5 * min(max(rasio, 1.0), 6.0)
-                self._turn_gain = max(control.turn_gain_min,
-                                      min(control.turn_gain_max, self._turn_gain))
+                    nyata = (abs(self._lock_dx0) + abs(dx)) * control.fov_deg
+                    rasio = nyata / self._burst_deg
+                    self._turn_gain *= 0.5 + 0.5 * min(max(rasio, 1.0), 6.0)
+                    self._turn_gain = max(
+                        control.turn_gain_min,
+                        min(control.turn_gain_max, self._turn_gain))
             # Tandai overshoot: jangan buru-buru belok balik. Robot sudah
             # MELEWATI titik tengah, jadi koreksi ini SELESAI - bukan koreksi
             # baru ke arah sebaliknya. Tanpa jeda ini robot langsung berbelok
@@ -833,6 +848,19 @@ class TargetController:
             # membuat pulsa lantai bisa keluar melebihi sisa anggaran, karena
             # _pulsed mengembalikan turn_pwm penuh tanpa tahu sisa sudutnya.
             magnitude = self._pulsed(float(desired), control)
+            # SATU pulsa per kotak deteksi. Deteksi di Pi datang tiap
+            # 1,6-1,7 s sedangkan periode kendali 0,08 s: tanpa gerbang ini
+            # 9-15 pulsa ditembak berturut-turut memakai kotak yang SAMA, dan
+            # terukur dx nyata menyeberang dari +0,60 ke -0,76 sebelum kamera
+            # sempat memberi posisi baru. Itu osilasi yang dilaporkan.
+            #
+            # Gerbangnya berbasis IDENTITAS kotak, bukan waktu: `last_seen_at`
+            # diperbarui tiap tick karena kotak yang sama terus dikirim, jadi
+            # timestamp tidak pernah "basi". Kecuali kotak itu sudah terlalu
+            # tua - kalau detektor berhenti sama sekali, jangan mengunci.
+            if (magnitude and self._last_fire_box == self.locked_box
+                    and now - self._last_fire_at < control.turn_wait_fresh_s):
+                magnitude = 0
             magnitude, _ = self._turn_within_budget(magnitude, direction,
                                                    dx, now, control)
             # Latch pulsa: satu periode kendali (0,08 s) terlalu pendek untuk

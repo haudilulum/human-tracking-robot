@@ -135,7 +135,11 @@ control:
   # batas laju rendah membuat desired jatuh ke 11 PWM (di bawah lantai 60),
   # akumulator butuh enam periode untuk satu pulsa -> duty 33%, robot
   # tersendat. Overshoot sudah dijaga anggaran sudut + latch.
-  turn_rate_max_dps: 22.0
+  # 45 (bukan 22): batas 22 membatasi PWM ke 11 padahal lantai motor 60,
+  # jadi robot menabung ~5 tick dulu sebelum pulsa pertama keluar. Terukur
+  # pada galat besar: dx 0,70 turun 1,44 s -> 1,12 s. Galat kecil tidak
+  # berubah karena di situ latch pulsa yang menahan, bukan batas laju.
+  turn_rate_max_dps: 45.0
   # Satu koreksi belok selesai dalam waktu ini (detik). Membuat laju putar
   # sebanding galat: galat 5 derajat -> 5 derajat/detik, galat 40 -> 40
   # (dibatasi turn_rate_max_dps). Satu siklus inferensi Pi 3B+ ~1,0 s.
@@ -148,6 +152,10 @@ control:
   # pulsa, tapi cabang "anggaran habis" tidak pernah memancarkan pulsa ->
   # penghitung mustahil naik -> robot diam permanen dengan status BELOK.
   turn_give_up_s: 1.0
+  # Berhenti belok bila kotak target lebih tua dari ini (detik). Deteksi di
+  # Pi 1,6-1,7 s; menembak memakai kotak basi membuat robot berputar melewati
+  # target sebelum kamera sempat mengoreksi. Naikkan bila kamera lebih lambat.
+  turn_wait_fresh_s: 2.0
   turn_give_up_pulses: 3
   # Sudut yang disapu per burst saat mencari target hilang, derajat.
   # 9 derajat = ~1/6 frame; cukup menggeser pandangan tanpa blur total.

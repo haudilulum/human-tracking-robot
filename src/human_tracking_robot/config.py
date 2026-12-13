@@ -118,6 +118,10 @@ class ControlConfig:
     # memancarkan pulsa sehingga penghitung tidak pernah naik -> robot diam
     # permanen dengan status BELOK. Waktu selalu maju, jadi aman.
     turn_give_up_s: float = 1.0
+    # Umur maksimum kotak target sebelum belok berhenti menunggu deteksi baru
+    # (detik). Deteksi di Pi 1,6-1,7 s, jadi 2,0 = menunggu hampir sepanjang
+    # satu selang deteksi. Naikkan bila kamera lebih lambat lagi.
+    turn_wait_fresh_s: float = 2.0
     turn_give_up_pulses: int = 3
     # Histeresis pita berhenti jarak (px tinggi kotak). Target harus keluar
     # pita sejauh ini sebelum robot bergerak lagi, kalau tidak robot berhenti-

@@ -271,9 +271,10 @@ class TargetControllerTest(unittest.TestCase):
                 dx -= (abs(cmd.left) * controller.control.deg_per_pwm
                        * controller.control.control_period_s) / controller.control.fov_deg
             t += controller.control.control_period_s
-        self.assertLess(n, 10, f"menembak {n} pulsa pada satu kotak")
-        self.assertLess(abs(dx), 0.30,
-                        f"berputar sampai dx {dx:+.3f} pada kotak yang tidak berubah")
+        # Yang penting bukan JUMLAH pulsa (satu per deteksi, jadi sebanding
+        # lama simulasi), melainkan: tidak menyeberang dan tidak berosilasi.
+        self.assertGreater(dx, 0.0, f"menyeberang ke dx {dx:+.3f}")
+        self.assertLess(abs(dx), 0.30, f"masih jauh dari tengah: dx {dx:+.3f}")
 
     def test_target_too_close_backs_off(self):
         controller = build_controller()

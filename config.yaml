@@ -140,11 +140,13 @@ control:
   # membuat motor berkedut - gesekan statis gearbox belum kalah dan robot
   # tetap diam walau PWM di atas lantai. Mode pencarian lolos karena
   # menembak kontinu 0,25 s.
-  # 0,20: menaikkan ke 0,25 TERBUKTI MERUSAK. Satu pulsa latch pada 0,25
-  # menyapu ~0,27 dx - jauh di luar toleransi tengah 0,10 - sehingga robot
-  # menyeberang dan berbelok balik (dx akhir -0,487 vs +0,057 pada 0,20).
-  # Latch hanya boleh sepanjang yang masih muat dalam anggaran sudut.
-  turn_pulse_s: 0.20
+  # 0,16: satu pulsa latch menyapu ~24 derajat = 0,45 dx, jauh di luar
+  # toleransi tengah 0,10. Pada 0,20 galat kecil berosilasi tanpa henti
+  # (dx0 0,15 -> 28 pulsa bolak-balik). Pada 0,16 -> 2 pulsa lalu menetap di
+  # -0,031, dan dx 0,30/0,60 hasilnya sama. Jangan naik ke 0,25: dx akhir
+  # -0,487 (menyeberang jauh). Jangan turun di bawah 0,12: motor butuh durasi
+  # cukup untuk mengalahkan gesekan statis gearbox.
+  turn_pulse_s: 0.16
   # Laju putar belok, derajat per detik. Batas SEBENARNYA: PWM dihitung dari
   # sini, jadi deg_per_pwm yang salah kalibrasi tidak lagi membuat robot
   # menyapu frame (53 derajat) dalam sepersekian detik lalu kehilangan target.

@@ -407,7 +407,13 @@ class TargetController:
             # memakai kotak basi lalu kotak baru datang sudah di sisi lain.
             # Kasus kedua TIDAK membuktikan apa pun soal gain - belajar dari
             # situ justru membuat gain meledak dan putaran makin liar.
-            if now - self.last_seen_at <= control.stale_turn_s:
+            # Hanya belajar bila penyeberangannya JAUH lebih besar dari satu
+            # pulsa - kalau tidak, itu cuma overshoot normal satu pulsa dan
+            # gain akan membengkak tanpa sebab (terukur 2,84), membuat latch
+            # selalu dipotong dan motor hanya berkedut.
+            seberang = (abs(self._lock_dx0) + abs(dx)) * control.fov_deg
+            if (now - self.last_seen_at <= control.stale_turn_s
+                    and seberang > 2.0 * self._pulse_deg()):
                 if self._burst_deg > 1e-6:
                 # Sudut nyata yang ditempuh = |dx0| + |dx| (menyeberang nol).
                     nyata = (abs(self._lock_dx0) + abs(dx)) * control.fov_deg
@@ -651,6 +657,17 @@ class TargetController:
             self._move_pwm_sum = 0.0
         return magnitude
 
+    def _pulse_deg(self) -> float:
+        """Sudut yang disapu satu pulsa latch (poros: selisih roda = 2x PWM).
+
+        Sengaja TANPA `_turn_gain`: gain itu tebakan yang bisa membengkak
+        (terukur 2,84) dan kalau dipakai di sini latch selalu dianggap
+        berlebih lalu dipotong - motor hanya berkedut 0,08 s. Nilai config
+        deg_per_pwm adalah acuan yang stabil.
+        """
+        return (2.0 * self._pulse_pwm * self.control.deg_per_pwm
+                * self.control.turn_pulse_s)
+
     def _pulsed(self, desired: float, control: ControlConfig,
                 sisa_deg: Optional[float] = None) -> int:
         """PWM belok efektif. Di bawah turn_pwm motor diam karena gesekan
@@ -880,6 +897,12 @@ class TargetController:
             # balik menyeberang dari +0,24 ke -0,49.
             if (now < self._pulse_until and self._pulse_pwm
                     and now >= self._pulse_cancel_at):
+                # JANGAN memotong berdasarkan `sisa` dari
+                # _turn_within_budget: _lock_need_deg dihitung ulang dari dx
+                # terkini tiap tick, jadi sisa hampir selalu ~0 setelah pulsa
+                # pertama dan latch akan selalu dibunuh - motor cuma berkedut
+                # 0,08 s. Overshoot dicegah oleh pembatalan saat menyeberang
+                # (_pulse_cancel_at) dan oleh gerbang satu pulsa per kotak.
                 magnitude = self._pulse_pwm
             elif magnitude:
                 self._pulse_until = now + control.turn_pulse_s

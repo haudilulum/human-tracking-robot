@@ -117,7 +117,7 @@ control:
   # Lantai PWM belok. 40 terbukti di bawah beban: MX1508 + gearbox menyeret
   # lantai dan motor berdengung tanpa menggelinding -> "status BELOK tapi
   # robot diam". 60 memberi torsi cukup untuk memutar beban.
-  turn_pwm: 40
+  turn_pwm: 60
   # Durasi minimum satu pulsa belok. 0,08 s (satu periode kendali) cuma
   # membuat motor berkedut - gesekan statis gearbox belum kalah dan robot
   # tetap diam walau PWM di atas lantai. Mode pencarian lolos karena

@@ -105,7 +105,7 @@ control:
   # Maju/mundur: duty burst tinggi supaya robot tetap laju, dengan jeda
   # cukup untuk satu frame (target mengikuti robot, posisi berubah lambat,
   # jadi jeda boleh lebih pendek daripada jeda pencarian).
-  move_burst_s: 0.60
+  move_burst_s: 0.30
   move_settle_s: 0.20
   # PWM minimum yang benar-benar menggerakkan motor maju/mundur.
   move_min_pwm: 45
@@ -117,7 +117,7 @@ control:
   # Lantai PWM belok. 40 terbukti di bawah beban: MX1508 + gearbox menyeret
   # lantai dan motor berdengung tanpa menggelinding -> "status BELOK tapi
   # robot diam". 60 memberi torsi cukup untuk memutar beban.
-  turn_pwm: 60
+  turn_pwm: 40
   # Durasi minimum satu pulsa belok. 0,08 s (satu periode kendali) cuma
   # membuat motor berkedut - gesekan statis gearbox belum kalah dan robot
   # tetap diam walau PWM di atas lantai. Mode pencarian lolos karena
@@ -131,7 +131,7 @@ control:
   # batas laju rendah membuat desired jatuh ke 11 PWM (di bawah lantai 60),
   # akumulator butuh enam periode untuk satu pulsa -> duty 33%, robot
   # tersendat. Overshoot sudah dijaga anggaran sudut + latch.
-  turn_rate_max_dps: 45.0
+  turn_rate_max_dps: 22.0
   # Satu koreksi belok selesai dalam waktu ini (detik). Membuat laju putar
   # sebanding galat: galat 5 derajat -> 5 derajat/detik, galat 40 -> 40
   # (dibatasi turn_rate_max_dps). Satu siklus inferensi Pi 3B+ ~1,0 s.

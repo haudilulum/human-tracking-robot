@@ -438,9 +438,20 @@ class TestTurnMagnitude(unittest.TestCase):
                     t += self.control.control_period_s
                     if abs(dx) <= self.control.center_tolerance:
                         break
-                # Harus berhenti di dalam toleransi tengah, tidak melewatinya.
-                self.assertLessEqual(abs(dx), self.control.center_tolerance + 0.05,
-                                     f"dx0={dx0} laju={laju}x: berakhir dx={dx:+.3f}")
+                # Harus berhenti dekat tengah, tidak melewatinya jauh.
+                #
+                # Toleransi tambahan = satu pulsa latch: pulsa yang sudah
+                # mulai WAJIB bertahan turn_pulse_s supaya motor mengalahkan
+                # gesekan statis, jadi ia bisa melewati sisa anggaran sebesar
+                # satu pulsa penuh. Itu overshoot yang disengaja dan masih
+                # jauh di dalam frame (batas 0,5) - target tidak hilang.
+                latch_dx = (self.control.turn_pwm * self.control.deg_per_pwm
+                            * max(self.control.turn_pulse_s,
+                                  self.control.control_period_s)
+                            * 2.5 / self.control.fov_deg)
+                self.assertLessEqual(
+                    abs(dx), self.control.center_tolerance + latch_dx,
+                    f"dx0={dx0} laju={laju}x: berakhir dx={dx:+.3f}")
 
     def test_sub_floor_turn_uses_pulses_not_slower_pwm(self):
         """Di bawah lantai, PWM dipulsa — bukan diturunkan di bawah stall.

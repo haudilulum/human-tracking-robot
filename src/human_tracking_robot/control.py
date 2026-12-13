@@ -779,25 +779,14 @@ class TargetController:
                 desired *= max(0.0, min(1.0, fade))
             # Di bawah lantai motor diam, jadi kecepatan rendah dicapai lewat
             # pulsa — bukan dengan PWM sub-stall yang tidak menggerakkan apa pun.
-            # Urutan penting: BATAS dulu (memperbarui acuan dx saat tanda
-            # berbalik / galat membesar), baru duty. Terbalik, _pulsed memakai
-            # acuan basi dan memberi pulsa penuh padahal target sudah
-            # menyeberang.
-            magnitude, sisa = self._turn_within_budget(int(desired), direction,
-                                                       dx, now, control)
-            # Latch pulsa: satu periode kendali (0,08 s) terlalu pendek untuk
-            # mengalahkan gesekan statis gearbox - motor berkedut lalu diam,
-            # jadi robot tampak "tidak mau belok" walau perintahnya di atas
-            # lantai. Mode pencarian tidak kena karena menembak kontinu
-            # 0,25 s. Pulsa yang sudah mulai WAJIB bertahan turn_pulse_s.
-            if now < self._pulse_until and self._pulse_pwm:
-                magnitude = self._pulse_pwm
-            else:
-                magnitude = self._pulsed(float(magnitude), control,
-                                         sisa_deg=sisa)
-                if magnitude:
-                    self._pulse_until = now + control.turn_pulse_s
-                    self._pulse_pwm = magnitude
+            #
+            # Urutan mengikuti 677372a: DUTY dulu, lalu BATAS anggaran.
+            # Membalik urutan (membatasi magnitude mentah lalu memulsanya)
+            # membuat pulsa lantai bisa keluar melebihi sisa anggaran, karena
+            # _pulsed mengembalikan turn_pwm penuh tanpa tahu sisa sudutnya.
+            magnitude = self._pulsed(float(desired), control)
+            magnitude, _ = self._turn_within_budget(magnitude, direction,
+                                                   dx, now, control)
             if magnitude:
                 # Pulsa keluar: deteksi ini sudah terpakai. Tunggu frame baru
                 # sebelum boleh menembak lagi.

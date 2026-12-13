@@ -99,10 +99,38 @@ def run(steps: Iterable[Step], driver: Driver,
     return cycle
 
 
+def _run_wheel(cfg, wheel: str, args) -> int:
+    """Putar SATU roda saja, bergantian maju/mundur, untuk melacak roda mati."""
+    if not args.yes:
+        try:
+            if input("Ketik 'MULAI' untuk melanjutkan: ").strip() != "MULAI":
+                print("Dibatalkan; motor tidak bergerak.")
+                return 1
+        except EOFError:
+            print("Tidak ada input interaktif; dibatalkan. Pakai --yes hanya bila aman.")
+            return 1
+    driver = LgpioDriver(cfg.control, cfg.hardware)
+    repeat = 0 if args.loop else max(args.repeat, 1)
+    try:
+        cycle = 0
+        while repeat == 0 or cycle < repeat:
+            cycle += 1
+            for duty in (args.duty, -args.duty, 0):
+                arah = "maju" if duty > 0 else "mundur" if duty < 0 else "berhenti"
+                print(f"{wheel}: {arah} duty={duty:+d}")
+                driver.apply_wheel(wheel, duty)
+                time.sleep(args.seconds)
+    finally:
+        driver.apply_wheel(wheel, 0)
+        driver.stop()
+        print("STOP: motor dihentikan")
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Tes GPIO motor MX1508 pada Raspberry Pi")
     parser.add_argument("--config", default="config.yaml", help="file konfigurasi robot")
-    parser.add_argument("--motor", required=True,
+    parser.add_argument("--motor", required=False,
                         choices=("forward", "backward", "maju-mundur", "left", "right",
                                  "spin-left", "spin-right", "all"),
                         help="pola gerak yang diuji")
@@ -114,6 +142,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--repeat", type=int, default=1,
                         help="jumlah siklus bila tidak memakai --loop (default 1)")
     parser.add_argument("--yes", action="store_true", help="lewati konfirmasi, pakai hanya saat aman")
+    parser.add_argument("--wheel", choices=("kiri-depan", "kiri-belakang",
+                                            "kanan-depan", "kanan-belakang"),
+                        help="uji SATU roda saja - untuk melacak roda yang tidak bergerak")
     args = parser.parse_args(argv)
 
     if args.seconds <= 0 or args.pause < 0:
@@ -125,6 +156,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     cfg = load_config(args.config)
     if not 1 <= args.duty <= cfg.control.max_pwm:
         parser.error(f"--duty harus 1..{cfg.control.max_pwm}")
+
+    wheel = getattr(args, "wheel", None)
+    if wheel is not None:
+        return _run_wheel(cfg, wheel, args)
 
     steps: list[Step] = build_steps(args.motor, args.duty, args.seconds, args.pause,
                                     cfg.control.max_pwm)

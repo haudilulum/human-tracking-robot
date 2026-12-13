@@ -94,6 +94,14 @@ class LgpioDriver:
         )
         hw = self.hardware
         freq = hw.pwm_frequency_hz
+        # URUTAN PENTING: PWM ke nol DULU, baru arah, baru PWM baru.
+        # Menulis arah selagi PWM lama masih menyala membuat H-bridge MX1508
+        # sempat menerima arah baru dengan duty lama - arus rem mendadak dan
+        # roda bisa macet. Gejalanya "satu roda tidak mau maju", dan roda mana
+        # yang macet tergantung arah terakhirnya.
+        for pin in (hw.left_front_pwm_pin, hw.left_rear_pwm_pin,
+                    hw.right_front_pwm_pin, hw.right_rear_pwm_pin):
+            lg.tx_pwm(self._chip, pin, freq, 0)
         # Arah tiap motor (pin IN berpasangan).
         lg.gpio_write(self._chip, hw.left_front_dir_pin, lf_b)
         lg.gpio_write(self._chip, hw.left_rear_dir_pin, lr_b)
@@ -108,6 +116,29 @@ class LgpioDriver:
         ):
             lg.tx_pwm(self._chip, pin, freq, duty * 100 / 255 if duty > 0 else 0)
         return cmd
+
+    def apply_wheel(self, wheel: str, duty: int) -> None:
+        """Nyalakan SATU roda saja. Untuk melacak roda yang tidak bergerak.
+
+        apply_command selalu memberi nilai identik ke roda depan dan
+        belakang pada sisi yang sama, jadi roda mati di satu sisi mustahil
+        dibedakan lewat Command(left, right). Di sini tiap kanal ditulis
+        sendiri.
+        """
+        lg = self._lgpio
+        hw = self.hardware
+        pins = {
+            "kiri-depan": (hw.left_front_pwm_pin, hw.left_front_dir_pin),
+            "kiri-belakang": (hw.left_rear_pwm_pin, hw.left_rear_dir_pin),
+            "kanan-depan": (hw.right_front_pwm_pin, hw.right_front_dir_pin),
+            "kanan-belakang": (hw.right_rear_pwm_pin, hw.right_rear_dir_pin),
+        }
+        pwm_pin, dir_pin = pins[wheel]
+        magnitude = constrain(abs(duty), 0, self.control.max_pwm)
+        freq = hw.pwm_frequency_hz
+        lg.tx_pwm(self._chip, pwm_pin, freq, 0)
+        lg.gpio_write(self._chip, dir_pin, 1 if duty < 0 else 0)
+        lg.tx_pwm(self._chip, pwm_pin, freq, magnitude * 100 / 255)
 
     def stop(self) -> None:
         lg = self._lgpio

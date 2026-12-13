@@ -140,7 +140,12 @@ class ControlConfig:
     # Perintah di bawah ini menghasilkan PWM 0, bukan dipaksa naik ke lantai:
     # memaksa lantai untuk galat kecil itulah yang membuat robot menembus
     # pita berhenti lalu mundur menembusnya lagi (oskilosi).
-    move_min_pwm: int = 45
+    move_min_pwm: int = 80
+    # Lantai PWM untuk PULSA BELOK, terpisah dari move_min_pwm.
+    # Maju butuh 80 baru menggelinding, tapi pulsa belok yang dipendekkan
+    # sebanding galat harus tetap boleh turun sampai 45 - kalau ikut lantai
+    # maju, galat kecil dan galat besar sama-sama 80 dan overshoot kembali.
+    turn_min_pwm: int = 45
     # Selang deteksi (detik): berapa lama robot bergerak BUTA sebelum kamera
     # memberi posisi baru. Dipakai rem prediktif supaya robot tidak melaju
     # penuh melewati pita berhenti. Ukur dari UI ("Deteksi ... ms"): 1520 ms

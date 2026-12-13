@@ -113,7 +113,8 @@ control:
   # supaya kamera sempat memberi posisi baru.
   move_settle_s: 0.10
   # PWM minimum yang benar-benar menggerakkan motor maju/mundur.
-  move_min_pwm: 45
+  move_min_pwm: 80    # maju baru menggelinding di 80 (diukur di lantai)
+  turn_min_pwm: 45    # lantai pulsa belok, jangan ikut lantai maju
   # 0,0 = busur dimatikan: selama target belum di tengah, robot POROS dulu.
   # Dulu 0,20 (default), dan pada target jauh + dx kecil kedua roda justru
   # sama-sama maju (105/105) sehingga robot terlihat "tidak mau belok" -

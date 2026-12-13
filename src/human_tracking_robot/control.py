@@ -927,7 +927,7 @@ class TargetController:
                 # gerbang tetap utuh.
                 if fraksi < 1.0:
                     magnitude = max(
-                        control.move_min_pwm,
+                        control.turn_min_pwm,
                         int(round(self._pulse_pwm * fraksi)))
                 else:
                     magnitude = self._pulse_pwm

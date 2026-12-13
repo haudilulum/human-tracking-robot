@@ -962,3 +962,53 @@ class SlowTurnRateTest(unittest.TestCase):
             self.assertLessEqual(abs(dx), 0.12,
                                  "dx0 %.2f berakhir %+.3f (%d pulsa)"
                                  % (dx0, dx, pulses))
+
+class MoveFloorTest(unittest.TestCase):
+    """Lantai PWM maju dan lantai pulsa belok harus terpisah.
+
+    Diukur di lantai: robot baru menggelinding maju pada PWM 80, jadi galat
+    jarak kecil yang memberi 45-79 hanya membuat motor berdengung. Tapi
+    pulsa BELOK yang dipendekkan sebanding galat harus tetap boleh turun -
+    kalau ikut lantai 80, galat kecil dan galat besar sama-sama 80 dan
+    overshoot kembali.
+    """
+
+    def test_forward_never_below_move_floor(self):
+        control = load_config(CONFIG_PATH).control
+        self.assertEqual(control.move_min_pwm, 80)
+        controller = TargetController(control)
+        h = control.distance_target_height_px * 0.6
+        controller.lock(200, 20, 80, h)
+        controller.last_seen_at = 1000.0
+        keluar = []
+        for i in range(40):
+            cmd, _ = controller.command(
+                [Detection(200, 20, 80, h, 0.9)], 480,
+                now=1000.0 + i * control.control_period_s)
+            if cmd.left:
+                keluar.append(abs(cmd.left))
+        self.assertTrue(keluar, "robot harus maju saat target jauh")
+        self.assertGreaterEqual(min(keluar), control.move_min_pwm)
+
+    def test_turn_pulse_can_go_below_move_floor(self):
+        control = load_config(CONFIG_PATH).control
+        self.assertLess(control.turn_min_pwm, control.move_min_pwm)
+        controller = TargetController(control)
+        h = control.distance_target_height_px
+        controller.lock(240 + 0.12 * 480 - 40, 20, 80, h)
+        controller.last_seen_at = 1000.0
+        keluar = []
+        for i in range(40):
+            cmd, _ = controller.command(
+                [Detection(240 + 0.12 * 480 - 40, 20, 80, h, 0.9)], 480,
+                now=1000.0 + i * control.control_period_s)
+            if cmd.left:
+                keluar.append(abs(cmd.left))
+        self.assertTrue(keluar)
+        self.assertLess(min(keluar), control.move_min_pwm,
+                        "pulsa belok untuk galat kecil harus boleh di bawah lantai maju")
+
+
+
+if __name__ == "__main__":
+    unittest.main()

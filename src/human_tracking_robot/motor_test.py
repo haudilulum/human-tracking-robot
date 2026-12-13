@@ -99,6 +99,41 @@ def build_ramp(kind: str, low: int, high: int, step: int, seconds: float,
     return hasil
 
 
+def measure_ramp(direction: str, pwms: list[int], seconds: float,
+                 drive: Callable[[int], None], read_cm: Callable[[], Optional[float]],
+                 sleep: Callable[[float], None] = time.sleep,
+                 notify: Callable[[str], None] = print,
+                 settle_s: float = 0.4) -> list[tuple[int, float]]:
+    """Ukur cm yang ditempuh robot pada tiap PWM - bukan menebak dari mata.
+
+    Deadzone per arah tidak bisa dibaca dari "roda mulai berputar": roda bisa
+    berputar di udara atau selip di lantai. Sensor ultrasonik memberi angka
+    cm/detik, sehingga PWM yang benar-benar menggerakkan robot bisa dibedakan
+    dari PWM yang hanya memutar roda.
+    """
+    if direction not in ("maju", "mundur"):
+        raise ValueError(f"arah tidak dikenal: {direction}")
+    if seconds <= 0:
+        raise ValueError("durasi harus > 0")
+    tanda = -1 if direction == "mundur" else 1
+    hasil: list[tuple[int, float]] = []
+    for duty in pwms:
+        awal = read_cm()
+        drive(tanda * duty)
+        sleep(seconds)
+        drive(0)
+        sleep(settle_s)
+        akhir = read_cm()
+        if awal is None or akhir is None:
+            notify(f"{direction} pwm {duty:3d}: sensor tidak membaca gema, dilewati")
+            continue
+        geser = akhir - awal
+        hasil.append((duty, geser))
+        notify(f"{direction} pwm {duty:3d}: {geser:+7.1f} cm dalam {seconds:.1f}s "
+               f"({geser / seconds:+6.1f} cm/s)")
+    return hasil
+
+
 def run(steps: Iterable[Step], driver: Driver,
         sleep: Callable[[float], None] = time.sleep,
         notify: Callable[[str], None] = print,
@@ -157,6 +192,61 @@ def _run_wheel(cfg, wheel: str, args) -> int:
     return 0
 
 
+def _run_measure(cfg, args) -> int:
+    """Ukur cm/detik pada tiap PWM memakai sensor ultrasonik tengah.
+
+    Robot harus menghadap dinding/kotak datar pada jarak 40-200 cm, dan
+    sensor TIDAK boleh terhalang. Arah maju memperkecil jarak, mundur
+    memperbesar. Selisihnya dibagi durasi = kecepatan cm/s untuk PWM itu.
+    """
+    sensors = cfg.sensors
+    if not getattr(sensors, "enabled", False) or len(sensors.trig_pins) < 1:
+        print("Sensor ultrasonik tidak aktif di config; mode --measure butuh sensor.")
+        return 1
+    if not args.yes:
+        try:
+            if input("Ketik 'MULAI' untuk melanjutkan: ").strip() != "MULAI":
+                print("Dibatalkan; motor tidak bergerak.")
+                return 1
+        except EOFError:
+            print("Tidak ada input interaktif; dibatalkan. Pakai --yes hanya bila aman.")
+            return 1
+
+    from .safety import DistanceSensor
+
+    idx = min(1, len(sensors.trig_pins) - 1)  # sensor tengah
+    sensor = DistanceSensor(sensors.trig_pins[idx], sensors.echo_pins[idx])
+    driver = LgpioDriver(cfg.control, cfg.hardware)
+    pwms = list(range(args.ramp_from, min(args.ramp_to, cfg.control.max_pwm) + 1,
+                      args.ramp_step))
+    print(f"Ukur {args.measure}: PWM {args.ramp_from}..{args.ramp_to} langkah "
+          f"{args.ramp_step}, tiap langkah {args.seconds:.1f}s.")
+    print("Hadapkan robot ke dinding datar, jarak 40-200 cm, jalur kosong.")
+    awal = sensor.read_cm()
+    print(f"Jarak awal: {awal:.1f} cm" if awal is not None else "Jarak awal: tidak ada gema")
+    try:
+        def drive(duty: int) -> None:
+            driver.apply(Command(duty, duty))
+
+        hasil = measure_ramp(
+            args.measure, pwms, args.seconds,
+            drive=drive,
+            read_cm=sensor.read_cm,
+        )
+    finally:
+        driver.apply(Command(0, 0))
+        driver.stop()
+        sensor.close()
+        print("STOP: motor dihentikan")
+    if hasil:
+        jalan = [(p, g) for p, g in hasil if abs(g) >= 2.0]
+        if jalan:
+            print(f"PWM terkecil yang benar-benar menggerakkan robot: {jalan[0][0]}")
+        else:
+            print("Tidak ada PWM yang menggerakkan robot >= 2 cm.")
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Tes GPIO motor MX1508 pada Raspberry Pi")
     parser.add_argument("--config", default="config.yaml", help="file konfigurasi robot")
@@ -177,6 +267,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--ramp-from", type=int, default=20, help="PWM awal tangga (default 20)")
     parser.add_argument("--ramp-to", type=int, default=70, help="PWM akhir tangga (default 70)")
     parser.add_argument("--ramp-step", type=int, default=5, help="kenaikan PWM per langkah (default 5)")
+    parser.add_argument("--measure", choices=("maju", "mundur"),
+                        help="ukur cm/detik tiap PWM dengan sensor ultrasonik")
     parser.add_argument("--wheel", choices=("kiri-depan", "kiri-belakang",
                                             "kanan-depan", "kanan-belakang"),
                         help="uji SATU roda saja - untuk melacak roda yang tidak bergerak")
@@ -195,6 +287,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     wheel = getattr(args, "wheel", None)
     if wheel is not None:
         return _run_wheel(cfg, wheel, args)
+
+    if args.measure is not None:
+        return _run_measure(cfg, args)
 
     if args.ramp is not None:
         steps = build_ramp(args.ramp, args.ramp_from, args.ramp_to, args.ramp_step,

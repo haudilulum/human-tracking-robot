@@ -172,5 +172,49 @@ class BuildRampTest(unittest.TestCase):
             build_ramp("maju", 60, 20, 5, 1.0, 0.5, 255)
 
 
+class MeasureRampTest(unittest.TestCase):
+    """Ukur cm/detik per PWM, bukan menebak dari roda berputar.
+
+    Roda bisa berputar di udara atau selip, jadi "roda mulai bergerak" bukan
+    bukti robot bergerak. Sensor ultrasonik memberi angka cm/detik sehingga
+    PWM yang benar-benar menggerakkan robot bisa dipisahkan dari PWM yang
+    hanya memutar roda.
+    """
+
+    def test_reports_distance_moved_per_pwm(self):
+        bacaan = iter([100.0, 70.0, 100.0, 40.0])  # dua langkah, masing-masing 2 bacaan
+        diterapkan = []
+        from human_tracking_robot.motor_test import measure_ramp
+        hasil = measure_ramp(
+            "maju", [20, 40], 2.0,
+            drive=diterapkan.append,
+            read_cm=lambda: next(bacaan),
+            sleep=lambda s: None,
+            notify=lambda m: None,
+        )
+        self.assertEqual(diterapkan[0], 20)
+        self.assertEqual(diterapkan[1], 0)   # selalu berhenti sesudah langkah
+        self.assertEqual(hasil, [(20, -30.0), (40, -60.0)])
+
+    def test_backward_uses_negative_duty(self):
+        from human_tracking_robot.motor_test import measure_ramp
+        diterapkan = []
+        bacaan = iter([50.0, 80.0])
+        measure_ramp("mundur", [30], 1.0, drive=diterapkan.append,
+                     read_cm=lambda: next(bacaan), sleep=lambda s: None,
+                     notify=lambda m: None)
+        self.assertEqual(diterapkan[0], -30)
+        self.assertEqual(diterapkan[1], 0)
+
+    def test_sensor_without_echo_is_skipped(self):
+        from human_tracking_robot.motor_test import measure_ramp
+        pesan = []
+        hasil = measure_ramp("maju", [20], 1.0, drive=lambda d: None,
+                             read_cm=lambda: None, sleep=lambda s: None,
+                             notify=pesan.append)
+        self.assertEqual(hasil, [])
+        self.assertTrue(any("gema" in p for p in pesan))
+
+
 if __name__ == "__main__":
     unittest.main()

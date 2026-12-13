@@ -85,6 +85,14 @@ class TargetController:
         # Akumulator pulsa belok (lihat _pulsed). Nilai 0..1 menyatakan sisa
         # jatah "on" yang belum diberikan.
         self._pulse_acc: float = 0.0
+        # Pulsa yang SEDANG keluar dan batas waktunya. Satu periode kendali
+        # (0,08 s) terlalu pendek untuk mengalahkan gesekan statis gearbox:
+        # motor berkedut lalu diam, jadi robot tampak "tidak mau belok" walau
+        # PWM sudah di atas lantai. Mode pencarian tidak terkena masalah ini
+        # karena menembak kontinu ~0,25 s. Pulsa belok karena itu di-latch
+        # selama turn_pulse_s, bukan satu tick.
+        self._pulse_until: float = 0.0
+        self._pulse_pwm: int = 0
         # Anggaran putar: sudut (derajat) yang masih boleh ditempuh untuk
         # koreksi yang sedang berjalan. Dihitung ulang setiap ada deteksi
         # baru, lalu menyusut selama robot berputar. Tanpa ini perintah belok
@@ -368,8 +376,8 @@ class TargetController:
             self._lock_dx0 = dx
             self._lock_need_deg = abs(dx) * control.fov_deg
             self._burst_deg = 0.0
-            self._pulse_acc = 0.0
-            self._pulses_since_ref = 0
+            self._pulse_acc: float = 0.0
+            self._pulses_since_ref: int = 0
             # Tanda berbalik = pulsa sebelumnya MENYEBERANG. Acuan baru, jadi
             # sudut yang sudah ditempuh harus dinolkan; kalau tidak, sisa
             # sudut dihitung terhadap pulsa lama dan selalu 0 -> robot berhenti
@@ -738,7 +746,19 @@ class TargetController:
             # menyeberang.
             magnitude, sisa = self._turn_within_budget(int(desired), direction,
                                                        dx, now, control)
-            magnitude = self._pulsed(float(magnitude), control, sisa_deg=sisa)
+            # Latch pulsa: satu periode kendali (0,08 s) terlalu pendek untuk
+            # mengalahkan gesekan statis gearbox - motor berkedut lalu diam,
+            # jadi robot tampak "tidak mau belok" walau perintahnya di atas
+            # lantai. Mode pencarian tidak kena karena menembak kontinu
+            # 0,25 s. Pulsa yang sudah mulai WAJIB bertahan turn_pulse_s.
+            if now < self._pulse_until and self._pulse_pwm:
+                magnitude = self._pulse_pwm
+            else:
+                magnitude = self._pulsed(float(magnitude), control,
+                                         sisa_deg=sisa)
+                if magnitude:
+                    self._pulse_until = now + control.turn_pulse_s
+                    self._pulse_pwm = magnitude
             if magnitude:
                 # Pulsa keluar: deteksi ini sudah terpakai. Tunggu frame baru
                 # sebelum boleh menembak lagi.

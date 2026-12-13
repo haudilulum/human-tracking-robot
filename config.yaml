@@ -118,6 +118,11 @@ control:
   # lantai dan motor berdengung tanpa menggelinding -> "status BELOK tapi
   # robot diam". 60 memberi torsi cukup untuk memutar beban.
   turn_pwm: 60
+  # Durasi minimum satu pulsa belok. 0,08 s (satu periode kendali) cuma
+  # membuat motor berkedut - gesekan statis gearbox belum kalah dan robot
+  # tetap diam walau PWM di atas lantai. Mode pencarian lolos karena
+  # menembak kontinu 0,25 s.
+  turn_pulse_s: 0.20
   # Laju putar belok, derajat per detik. Batas SEBENARNYA: PWM dihitung dari
   # sini, jadi deg_per_pwm yang salah kalibrasi tidak lagi membuat robot
   # menyapu frame (53 derajat) dalam sepersekian detik lalu kehilangan target.

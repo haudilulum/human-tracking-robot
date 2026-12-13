@@ -48,6 +48,11 @@ class ControlConfig:
     # 60 (bukan 40): di bawah beban MX1508 + gearbox menyeret lantai dan
     # motor berdengung tanpa menggelinding - "status BELOK tapi robot diam".
     turn_pwm: int = 60
+    # Durasi minimum satu pulsa belok (detik). Satu periode kendali 0,08 s
+    # hanya membuat motor berkedut: gesekan statis gearbox belum kalah, roda
+    # tidak menggelinding, robot diam walau PWM di atas lantai. Mode
+    # pencarian tidak terkena karena menembak kontinu 0,25 s.
+    turn_pulse_s: float = 0.20
     max_pwm: int = 180
     proportional_turn: float = 110.0
     proportional_distance: float = 1.10

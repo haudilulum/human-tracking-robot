@@ -301,20 +301,23 @@ class TestTurnMagnitude(unittest.TestCase):
         dan jumlah pulsanya berbeda. Yang sebanding galat adalah TOTAL
         differensial atas seluruh jendela.
         """
-        def pulses(dx, periode=0.08, durasi=2.0):
+        # Jendela harus cukup panjang untuk beberapa pulsa latch, kalau tidak
+        # semua galat berhenti di jumlah pulsa maksimum dan tes jadi buta.
+        def on_time(dx, periode=0.08, durasi=6.0):
             controller, det = self.lock_at(dx)
-            n, t = 0, 0.0
+            total, t = 0.0, 0.0
             while t < durasi:
                 cmd, _ = controller.command([det], 480, now=1000.0 + t)
                 if cmd.left or cmd.right:
-                    n += 1
+                    total += periode
                 t += periode
-            return n
+            return total
 
-        # Sejak pulsa lantai 60 PWM, satu pulsa memenuhi kebutuhan galat
-        # kecil DAN sedang, jadi PWM selalu 60 (tidak sebanding galat).
-        # Besaran yang sebanding galat adalah JUMLAH pulsa yang dibutuhkan.
-        self.assertLess(pulses(0.20), pulses(0.70))
+        # Pulsa di-latch pada durasi tetap (turn_pulse_s) supaya motor
+        # mengalahkan gesekan statis, jadi PWM dan jumlah pulsa sama untuk
+        # semua galat. Besaran yang sebanding galat adalah TOTAL WAKTU on:
+        # galat besar mengeluarkan lebih banyak pulsa latch.
+        self.assertLess(on_time(0.20), on_time(0.70))
 
     def test_never_exceeds_max_pwm(self):
         controller, det = self.lock_at(0.50)
@@ -359,12 +362,15 @@ class TestTurnMagnitude(unittest.TestCase):
             sudut += abs(luar) * self.control.deg_per_pwm * \
                 self.control.control_period_s
             t += self.control.control_period_s
-        # Toleransi: satu periode lantai. Anggaran menghitung sudut roda luar,
-        # tapi PWM tidak bisa dikecilkan di bawah lantai stall, jadi kelebihan
-        # paling banyak satu periode x lantai x deg_per_pwm.
+        # Toleransi: satu PULSA penuh (bukan satu periode kendali). Pulsa
+        # belok di-latch selama turn_pulse_s supaya motor sempat mengalahkan
+        # gesekan statis gearbox - pulsa 0,08 s cuma berkedut dan robot diam.
+        # Konsekuensinya overshoot terburuk = satu pulsa latch penuh.
+        latch = max(self.control.turn_pulse_s,
+                    self.control.control_period_s)
         self.assertLessEqual(sudut, butuh + self.control.turn_pwm
                              * self.control.deg_per_pwm
-                             * self.control.control_period_s + 6.5)
+                             * latch + 6.5)
         self.assertGreater(sudut, butuh * 0.5)
 
     def test_large_dx_does_not_overshoot_center(self):

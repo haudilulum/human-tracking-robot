@@ -901,9 +901,32 @@ class TargetController:
                 # _turn_within_budget: _lock_need_deg dihitung ulang dari dx
                 # terkini tiap tick, jadi sisa hampir selalu ~0 setelah pulsa
                 # pertama dan latch akan selalu dibunuh - motor cuma berkedut
-                # 0,08 s. Overshoot dicegah oleh pembatalan saat menyeberang
-                # (_pulse_cancel_at) dan oleh gerbang satu pulsa per kotak.
-                magnitude = self._pulse_pwm
+                # 0,08 s.
+                #
+                # Yang benar: PULSA DIPENDEKKAN SEBANDING GALAT. Satu pulsa
+                # penuh menyapu ~0,36-0,45 dx sedangkan toleransi tengah
+                # hanya 0,10, jadi galat kecil pun dikoreksi berlebihan dan
+                # robot berosilasi (dx0 0,12: 19 pulsa bolak-balik). Dengan
+                # pemendekan: dx0 0,12 -> 2 pulsa lalu menetap.
+                # Tidak pernah di bawah satu periode kendali - PWM yang
+                # terlalu singkat hanya membuat motor berkedut.
+                satu_pulsa_dx = (2.0 * self._pulse_pwm * control.deg_per_pwm
+                                 * control.turn_pulse_s / control.fov_deg)
+                fraksi = 1.0
+                if satu_pulsa_dx > 1e-9:
+                    fraksi = min(1.0, abs(dx) / satu_pulsa_dx)
+                # JANGAN memendekkan _pulse_until: itu membuat latch berakhir
+                # lebih cepat dan pulsa BARU boleh ditembak pada kotak yang
+                # sama sebelum deteksi berikutnya - gerbangnya bocor dan
+                # robot berputar terus menyeberang (terukur dx -4,05).
+                # Yang dipendekkan cukup PWM yang keluar, sementara latch dan
+                # gerbang tetap utuh.
+                if fraksi < 1.0:
+                    magnitude = max(
+                        control.move_min_pwm,
+                        int(round(self._pulse_pwm * fraksi)))
+                else:
+                    magnitude = self._pulse_pwm
             elif magnitude:
                 self._pulse_until = now + control.turn_pulse_s
                 self._pulse_pwm = magnitude

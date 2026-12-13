@@ -156,18 +156,6 @@ class TargetControllerTest(unittest.TestCase):
         # lebar kotak supaya pusatnya tepat di cx.
         x0 = cx - 40
         controller.lock(x0, 100, 80, h)
-        maju = belok = False
-        for i in range(40):
-            cmd, _ = controller.command(
-                [Detection(x0, 100, 80, h, 1.0)], frame_width=640,
-                now=controller.last_seen_at + 0.1 + i * 0.08)
-            if cmd.left > 0 and cmd.right > 0:
-                maju = True
-            # Busur = kedua roda maju TAPI tidak sama besar (roda luar lebih
-            # cepat). Fase akumulator memberi (105,105) - lurus - dan itu
-            # bukan busur, jadi jangan dihitung.
-            if cmd.left > 0 and cmd.right > 0 and cmd.left != cmd.right:
-                belok = True
         # arc_max_dx 0,0: target belum di tengah -> POROS dulu, bukan busur.
         # Busur pernah membuat kedua roda sama-sama maju (105/105) pada target
         # jauh + dx kecil, sehingga robot terlihat "tidak mau belok" -
@@ -275,6 +263,32 @@ class TargetControllerTest(unittest.TestCase):
         # lama simulasi), melainkan: tidak menyeberang dan tidak berosilasi.
         self.assertGreater(dx, 0.0, f"menyeberang ke dx {dx:+.3f}")
         self.assertLess(abs(dx), 0.30, f"masih jauh dari tengah: dx {dx:+.3f}")
+
+    def test_small_error_turns_only_a_little(self):
+        """Galat kecil tidak boleh dikoreksi sebesar galat besar.
+
+        Satu pulsa latch menyapu ~0,36-0,45 dx sedangkan toleransi tengah
+        0,10, jadi tanpa pemendekan galat 0,12 pun berputar 19 pulsa
+        bolak-balik. Pulsa dipendekkan sebanding galat: makin kecil galat,
+        makin kecil PWM yang keluar.
+        """
+        h = build_controller().control.distance_target_height_px
+        puncak = {}
+        for dx0 in (0.12, 0.60):
+            c = build_controller()
+            c.lock(240 + dx0 * 480 - 40, 20, 80, h)
+            c.last_seen_at = 1000.0
+            total, n = 0, 0
+            for i in range(40):
+                cmd, _ = c.command(
+                    [Detection(240 + dx0 * 480 - 40, 20, 80, h, 0.9)],
+                    480, now=1000.0 + i * c.control.control_period_s)
+                if cmd.left:
+                    total += abs(cmd.left)
+                    n += 1
+            puncak[dx0] = total / max(n, 1)
+        self.assertLess(puncak[0.12], puncak[0.60],
+                        f"galat kecil harus mengoreksi lebih sedikit: {puncak}")
 
     def test_target_too_close_backs_off(self):
         controller = build_controller()

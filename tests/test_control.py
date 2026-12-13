@@ -990,9 +990,16 @@ class MoveFloorTest(unittest.TestCase):
         self.assertTrue(keluar, "robot harus maju saat target jauh")
         self.assertGreaterEqual(min(keluar), control.move_min_pwm)
 
-    def test_turn_pulse_can_go_below_move_floor(self):
+    def test_turn_pulse_never_below_breakaway(self):
+        """Pulsa belok tidak boleh di bawah PWM yang membuat roda bergerak.
+
+        Diukur di lantai: di bawah PWM 80 motor hanya berdengung. Versi lama
+        memberi pulsa 45-60, jadi setiap koreksi belok tidak menghasilkan
+        gerakan sama sekali - "status BELOK tapi robot tidak belok", dan
+        mengunci ulang target terasa seperti satu-satunya cara memicunya.
+        """
         control = load_config(CONFIG_PATH).control
-        self.assertLess(control.turn_min_pwm, control.move_min_pwm)
+        self.assertGreaterEqual(control.turn_min_pwm, control.move_min_pwm)
         controller = TargetController(control)
         h = control.distance_target_height_px
         controller.lock(240 + 0.12 * 480 - 40, 20, 80, h)
@@ -1005,8 +1012,8 @@ class MoveFloorTest(unittest.TestCase):
             if cmd.left:
                 keluar.append(abs(cmd.left))
         self.assertTrue(keluar)
-        self.assertLess(min(keluar), control.move_min_pwm,
-                        "pulsa belok untuk galat kecil harus boleh di bawah lantai maju")
+        self.assertGreaterEqual(min(keluar), control.turn_min_pwm,
+                                "pulsa belok di bawah ambang gerak hanya berdengung")
 
 
 

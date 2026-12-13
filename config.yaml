@@ -114,7 +114,7 @@ control:
   move_settle_s: 0.10
   # PWM minimum yang benar-benar menggerakkan motor maju/mundur.
   move_min_pwm: 80    # maju baru menggelinding di 80 (diukur di lantai)
-  turn_min_pwm: 45    # lantai pulsa belok, jangan ikut lantai maju
+  turn_min_pwm: 80    # di bawah ini motor hanya berdengung (diukur: 80)
   # 0,0 = busur dimatikan: selama target belum di tengah, robot POROS dulu.
   # Dulu 0,20 (default), dan pada target jauh + dx kecil kedua roda justru
   # sama-sama maju (105/105) sehingga robot terlihat "tidak mau belok" -
@@ -136,7 +136,7 @@ control:
   # Lantai PWM belok. 40 terbukti di bawah beban: MX1508 + gearbox menyeret
   # lantai dan motor berdengung tanpa menggelinding -> "status BELOK tapi
   # robot diam". 60 memberi torsi cukup untuk memutar beban.
-  turn_pwm: 60
+  turn_pwm: 85
   # Durasi minimum satu pulsa belok. 0,08 s (satu periode kendali) cuma
   # membuat motor berkedut - gesekan statis gearbox belum kalah dan robot
   # tetap diam walau PWM di atas lantai. Mode pencarian lolos karena
@@ -191,7 +191,7 @@ control:
   proportional_turn: 110
   # Batas PWM belok, terpisah dari max_pwm (yang dipakai maju/mundur).
   # Tanpa batas ini, target di tepi frame memerintah 126-180 PWM.
-  turn_max_pwm: 80
+  turn_max_pwm: 110
   # Sudut pandang horizontal kamera, derajat. Dipakai menghitung sudut yang
   # harus ditempuh untuk memusatkan target: |dx| x fov_deg. Kalibrasi dengan
   # menaruh orang di tepi kiri/kanan frame lalu ukur sudutnya dari robot.

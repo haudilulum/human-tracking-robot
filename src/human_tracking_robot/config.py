@@ -47,7 +47,7 @@ class ControlConfig:
     # proportional_turn. Nilai ini LANTAI, bukan tambahan tetap.
     # 60 (bukan 40): di bawah beban MX1508 + gearbox menyeret lantai dan
     # motor berdengung tanpa menggelinding - "status BELOK tapi robot diam".
-    turn_pwm: int = 60
+    turn_pwm: int = 85
     # Durasi minimum satu pulsa belok (detik). Satu periode kendali 0,08 s
     # hanya membuat motor berkedut: gesekan statis gearbox belum kalah, roda
     # tidak menggelinding, robot diam walau PWM di atas lantai. Mode
@@ -70,7 +70,7 @@ class ControlConfig:
     # Batas PWM khusus belok, terpisah dari max_pwm (yang dipakai maju/mundur).
     # Belok terlalu cepat membuat target keluar bidang pandang sebelum koreksi
     # berikutnya datang, jadi belok dibatasi lebih rendah dari max_pwm.
-    turn_max_pwm: int = 80
+    turn_max_pwm: int = 110
     # Sudut pandang horizontal kamera (derajat). Dipakai menghitung berapa
     # derajat robot harus berputar untuk memusatkan target: |dx| * fov_deg.
     fov_deg: float = 53.0
@@ -145,7 +145,7 @@ class ControlConfig:
     # Maju butuh 80 baru menggelinding, tapi pulsa belok yang dipendekkan
     # sebanding galat harus tetap boleh turun sampai 45 - kalau ikut lantai
     # maju, galat kecil dan galat besar sama-sama 80 dan overshoot kembali.
-    turn_min_pwm: int = 45
+    turn_min_pwm: int = 80
     # Selang deteksi (detik): berapa lama robot bergerak BUTA sebelum kamera
     # memberi posisi baru. Dipakai rem prediktif supaya robot tidak melaju
     # penuh melewati pita berhenti. Ukur dari UI ("Deteksi ... ms"): 1520 ms

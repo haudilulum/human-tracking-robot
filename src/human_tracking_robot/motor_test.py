@@ -69,6 +69,36 @@ def build_steps(kind: str, duty: int, seconds: float, pause: float,
     return result
 
 
+def build_ramp(kind: str, low: int, high: int, step: int, seconds: float,
+               pause: float, max_pwm: int) -> list[Step]:
+    """Tangga PWM naik bertahap untuk mencari deadzone satu arah.
+
+    Deadzone MX1508 + gearbox tidak simetris: PWM yang sudah membuat robot
+    menggelinding mundur bisa hanya membuatnya berdengung saat maju (keluhan
+    lapangan "mundur jalan tapi maju tidak gerak"). Tanpa angka deadzone per
+    arah, satu `move_min_pwm` memaksa kompromi - maju merayap terlalu lambat
+    atau mundur melesat.
+
+    Tangga ini naik dari `low` ke `high` lalu turun lagi, dengan jeda netral
+    di antaranya, supaya mata bisa menandai PWM terkecil yang roda benar-benar
+    menggelinding (bukan sekadar bergetar).
+    """
+    if kind not in ("maju", "mundur"):
+        raise ValueError(f"arah tidak dikenal: {kind}")
+    if low < 1 or high < low or step < 1 or seconds <= 0 or pause < 0:
+        raise ValueError("rentang PWM tidak masuk akal")
+    nilai = list(range(low, min(high, max_pwm) + 1, step))
+    if not nilai:
+        raise ValueError("rentang PWM kosong")
+    tanda = -1 if kind == "mundur" else 1
+    hasil: list[Step] = []
+    for duty in nilai + list(reversed(nilai)):
+        d = tanda * min(duty, max_pwm)
+        hasil.append(Step(f"{kind} pwm {duty}", d, d, seconds))
+        hasil.append(Step("berhenti", 0, 0, pause))
+    return hasil
+
+
 def run(steps: Iterable[Step], driver: Driver,
         sleep: Callable[[float], None] = time.sleep,
         notify: Callable[[str], None] = print,
@@ -142,6 +172,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--repeat", type=int, default=1,
                         help="jumlah siklus bila tidak memakai --loop (default 1)")
     parser.add_argument("--yes", action="store_true", help="lewati konfirmasi, pakai hanya saat aman")
+    parser.add_argument("--ramp", choices=("maju", "mundur"),
+                        help="cari deadzone: tangga PWM naik-turun untuk satu arah")
+    parser.add_argument("--ramp-from", type=int, default=20, help="PWM awal tangga (default 20)")
+    parser.add_argument("--ramp-to", type=int, default=70, help="PWM akhir tangga (default 70)")
+    parser.add_argument("--ramp-step", type=int, default=5, help="kenaikan PWM per langkah (default 5)")
     parser.add_argument("--wheel", choices=("kiri-depan", "kiri-belakang",
                                             "kanan-depan", "kanan-belakang"),
                         help="uji SATU roda saja - untuk melacak roda yang tidak bergerak")
@@ -161,8 +196,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     if wheel is not None:
         return _run_wheel(cfg, wheel, args)
 
-    steps: list[Step] = build_steps(args.motor, args.duty, args.seconds, args.pause,
-                                    cfg.control.max_pwm)
+    if args.ramp is not None:
+        steps = build_ramp(args.ramp, args.ramp_from, args.ramp_to, args.ramp_step,
+                           args.seconds, args.pause, cfg.control.max_pwm)
+        print(f"Tangga PWM {args.ramp}: {args.ramp_from}..{args.ramp_to} langkah "
+              f"{args.ramp_step}. Catat PWM terkecil saat roda MULAI menggelinding.")
+    else:
+        steps = build_steps(args.motor, args.duty, args.seconds, args.pause,
+                            cfg.control.max_pwm)
 
     hw = cfg.hardware
     print("Tes MX1508 lewat GPIO Raspberry Pi.")
@@ -174,6 +215,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     total = sum(s.seconds for s in steps)
     if repeat == 0:
         print(f"Tes {len(steps)} langkah, duty={args.duty}, ulang terus sampai Ctrl+C.")
+    elif repeat == 1 and args.ramp is not None:
+        print(f"Tes {len(steps)} langkah, total paling lama {total:.1f}s.")
     elif repeat == 1:
         print(f"Tes {len(steps)} langkah, duty={args.duty}, total paling lama {total:.1f}s.")
     else:

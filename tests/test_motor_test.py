@@ -1,6 +1,6 @@
 import unittest
 
-from human_tracking_robot.motor_test import Step, build_steps, run
+from human_tracking_robot.motor_test import Step, build_ramp, build_steps, run
 
 
 class FakeDriver:
@@ -137,6 +137,39 @@ class ServoStepsRemovedTest(unittest.TestCase):
         import human_tracking_robot.motor_test as motor_test
 
         self.assertFalse(hasattr(motor_test, "servo_steps"))
+
+
+class BuildRampTest(unittest.TestCase):
+    """Tangga PWM untuk mencari deadzone per arah.
+
+    Deadzone MX1508 tidak simetris: PWM yang membuat robot menggelinding
+    mundur bisa hanya mendengungkan motor saat maju. Tanpa pengukuran per
+    arah, satu move_min_pwm memaksa kompromi - maju merayap, mundur melesat.
+    """
+
+    def test_ramp_goes_up_then_down(self):
+        steps = build_ramp("maju", 20, 30, 5, 1.0, 0.5, 255)
+        gerak = [s for s in steps if s.left]
+        self.assertEqual([s.left for s in gerak], [20, 25, 30, 30, 25, 20])
+
+    def test_ramp_backward_is_negative(self):
+        steps = build_ramp("mundur", 20, 30, 5, 1.0, 0.5, 255)
+        for step in steps:
+            if step.left:
+                self.assertLess(step.left, 0)
+
+    def test_ramp_never_exceeds_max_pwm(self):
+        steps = build_ramp("maju", 60, 200, 20, 1.0, 0.5, 80)
+        self.assertTrue(all(abs(s.left) <= 80 for s in steps))
+
+    def test_ramp_has_neutral_pause_between_steps(self):
+        steps = build_ramp("maju", 20, 30, 5, 1.0, 0.4, 255)
+        self.assertEqual(steps[1].left, 0)
+        self.assertAlmostEqual(steps[1].seconds, 0.4)
+
+    def test_ramp_rejects_bad_range(self):
+        with self.assertRaises(ValueError):
+            build_ramp("maju", 60, 20, 5, 1.0, 0.5, 255)
 
 
 if __name__ == "__main__":

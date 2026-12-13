@@ -93,6 +93,11 @@ class TargetController:
         # selama turn_pulse_s, bukan satu tick.
         self._pulse_until: float = 0.0
         self._pulse_pwm: int = 0
+        # Waktu saat koreksi dinyatakan SELESAI (target menyeberang / tanda
+        # berbalik). Latch pulsa tidak boleh menyala lagi sesudah ini, tapi
+        # TETAP menyala bila berhentinya hanya karena anggaran sudut habis -
+        # motor butuh turn_pulse_s penuh untuk mengalahkan gesekan statis.
+        self._pulse_cancel_at: float = -1e9
         # True bila kotak target pernah BENAR-BENAR bergeser sejak acuan
         # sudut ditetapkan. Selama False, anggaran tidak boleh bertambah dari
         # estimasi PWM - kalau bertambah, putaran imajiner menghabiskan
@@ -429,6 +434,7 @@ class TargetController:
             self._burst_deg = 0.0
             self._pulse_acc = 0.0
             self._settle_until = now + control.turn_settle_s
+            self._pulse_cancel_at = now
             return 0, 0.0
 
         # Galat MEMBESAR sementara robot berbelok ke arah galat = salah satu
@@ -867,7 +873,13 @@ class TargetController:
             # mengalahkan gesekan statis gearbox - motor berkedut lalu diam.
             # Pulsa yang sudah mulai WAJIB bertahan turn_pulse_s. Refactor
             # sebelumnya menghapus ini tanpa sengaja dan duty belok jatuh.
-            if now < self._pulse_until and self._pulse_pwm:
+            # Latch hanya MELANJUTKAN pulsa yang masih searah. Kalau lapisan
+            # di atas sudah memutuskan berhenti (magnitude 0 - mis. tanda
+            # berbalik, target menyeberang), latch TIDAK boleh menghidupkan
+            # lagi: dulu ia menimpa keputusan itu dan robot tetap berbelok
+            # balik menyeberang dari +0,24 ke -0,49.
+            if (now < self._pulse_until and self._pulse_pwm
+                    and now >= self._pulse_cancel_at):
                 magnitude = self._pulse_pwm
             elif magnitude:
                 self._pulse_until = now + control.turn_pulse_s

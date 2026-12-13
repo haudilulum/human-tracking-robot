@@ -147,10 +147,11 @@ class TargetControllerTest(unittest.TestCase):
         """
         controller = build_controller()
         h = controller.control.distance_target_height_px // 2  # jauh
-        # Dekat tengah (di dalam arc_max_dx) tapi belum lolos toleransi:
-        # di sinilah busur dipakai. Di pinggir robot sengaja poros dulu.
-        cx = 640 / 2 + (controller.control.center_tolerance +
-                        controller.control.arc_max_dx) / 2 * 640
+        # dx 0,30: di luar toleransi tengah (0,10), jadi robot WAJIB
+        # memusatkan dulu. Dulu dx dipilih dari arc_max_dx; sekarang
+        # arc_max_dx 0,0 sehingga rumus itu jatuh tepat di tengah dan tesnya
+        # tidak menguji apa pun.
+        cx = 640 / 2 + 0.30 * 640
         # Detection menerima x KIRI-ATAS, bukan titik tengah: geser setengah
         # lebar kotak supaya pusatnya tepat di cx.
         x0 = cx - 40
@@ -167,8 +168,18 @@ class TargetControllerTest(unittest.TestCase):
             # bukan busur, jadi jangan dihitung.
             if cmd.left > 0 and cmd.right > 0 and cmd.left != cmd.right:
                 belok = True
-        self.assertTrue(maju, "target jauh harus memajukan robot")
-        self.assertTrue(belok, "target di pinggir harus tetap membelokkan")
+        # arc_max_dx 0,0: target belum di tengah -> POROS dulu, bukan busur.
+        # Busur pernah membuat kedua roda sama-sama maju (105/105) pada target
+        # jauh + dx kecil, sehingga robot terlihat "tidak mau belok" -
+        # sedangkan mode cari selalu poros murni dan selalu bisa berputar.
+        poros = False
+        for i in range(40):
+            cmd, _ = controller.command(
+                [Detection(x0, 100, 80, h, 1.0)], frame_width=640,
+                now=controller.last_seen_at + 0.1 + i * 0.08)
+            if cmd.left * cmd.right < 0:
+                poros = True
+        self.assertTrue(poros, "target di pinggir harus memutar POROS")
 
     def test_turn_pulse_lasts_long_enough_to_move_motor(self):
         """Pulsa belok WAJIB bertahan turn_pulse_s, bukan satu periode.
@@ -182,10 +193,17 @@ class TargetControllerTest(unittest.TestCase):
         h = controller.control.distance_target_height_px
         controller.lock(30, 100, 80, h)
         controller.last_seen_at = 1000.0
+        # Kotak HARUS diperbarui berkala: gerbang "satu pulsa per kotak"
+        # menghentikan tembakan berikutnya pada kotak yang sama, jadi latch
+        # hanya bisa diukur dalam satu kesempatan menembak.
         run, longest = 0, 0
         for i in range(120):
+            # dx bergeser sedikit tiap 0,4 s supaya kotak dianggap baru -
+            # meniru kamera - tanpa mengubah arah koreksi.
+            dx = 0.40 - 0.002 * (i // 5)
+            x0 = 320 + dx * 640 - 40
             cmd, _ = controller.command(
-                [Detection(30, 100, 80, h, 1.0)], frame_width=640,
+                [Detection(x0, 100, 80, h, 1.0)], frame_width=640,
                 now=1000.0 + i * controller.control.control_period_s)
             on = bool(cmd.left or cmd.right)
             run = run + 1 if on else 0
@@ -241,8 +259,12 @@ class TargetControllerTest(unittest.TestCase):
         det = Detection(240 + 0.60 * 480 - 40, 20, 80, h, 0.9, None)
         controller.lock(det.x, det.y, det.w, det.h)
         controller.last_seen_at = 1000.0
-        dx, t, n = 0.60, 0.0, 0
+        # Kotak diperbarui tiap 1,6 s seperti kamera di Pi - bukan beku.
+        dx, t, n, nxt = 0.60, 0.0, 0, 1.60
         while t < 6.0:
+            if t + 1e-9 >= nxt:
+                det = Detection(240 + dx * 480 - 40, 20, 80, h, 0.9, None)
+                nxt += 1.60
             cmd, _ = controller.command([det], 480, now=1000.0 + t)
             if cmd.left:
                 n += 1
@@ -498,9 +520,10 @@ class TestTurnMagnitude(unittest.TestCase):
         # Konsekuensinya overshoot terburuk = satu pulsa latch penuh.
         latch = max(self.control.turn_pulse_s,
                     self.control.control_period_s)
-        self.assertLessEqual(sudut, butuh + self.control.turn_pwm
-                             * self.control.deg_per_pwm
-                             * latch + 6.5)
+        # Poros: selisih roda luar-dalam = 2 x PWM, jadi satu pulsa latch
+        # menyapu 2 x turn_pwm x deg_per_pwm x latch.
+        self.assertLessEqual(sudut, butuh + 2 * self.control.turn_pwm
+                             * self.control.deg_per_pwm * latch)
         self.assertGreater(sudut, butuh * 0.5)
 
     def test_large_dx_does_not_overshoot_center(self):

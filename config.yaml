@@ -114,6 +114,12 @@ control:
   move_settle_s: 0.10
   # PWM minimum yang benar-benar menggerakkan motor maju/mundur.
   move_min_pwm: 45
+  # 0,0 = busur dimatikan: selama target belum di tengah, robot POROS dulu.
+  # Dulu 0,20 (default), dan pada target jauh + dx kecil kedua roda justru
+  # sama-sama maju (105/105) sehingga robot terlihat "tidak mau belok" -
+  # sedangkan mode cari selalu poros murni, itu sebabnya berputar selalu bisa.
+  # Kembalikan ke 0,20 hanya bila mendekat-sambil-memusatkan diinginkan lagi.
+  arc_max_dx: 0.0
   # Selang deteksi (detik). Robot bergerak buta selama ini sebelum kamera
   # memberi posisi baru, jadi rem prediktif memperhitungkannya. Dari UI:
   # "Deteksi 0.60 fps (1520 ms)" -> 1.52. Naikkan bila inferensi lebih lambat.
@@ -134,6 +140,10 @@ control:
   # membuat motor berkedut - gesekan statis gearbox belum kalah dan robot
   # tetap diam walau PWM di atas lantai. Mode pencarian lolos karena
   # menembak kontinu 0,25 s.
+  # 0,20: menaikkan ke 0,25 TERBUKTI MERUSAK. Satu pulsa latch pada 0,25
+  # menyapu ~0,27 dx - jauh di luar toleransi tengah 0,10 - sehingga robot
+  # menyeberang dan berbelok balik (dx akhir -0,487 vs +0,057 pada 0,20).
+  # Latch hanya boleh sepanjang yang masih muat dalam anggaran sudut.
   turn_pulse_s: 0.20
   # Laju putar belok, derajat per detik. Batas SEBENARNYA: PWM dihitung dari
   # sini, jadi deg_per_pwm yang salah kalibrasi tidak lagi membuat robot

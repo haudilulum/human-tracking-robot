@@ -131,7 +131,7 @@ class ControlConfig:
     # burst belok: deteksi ~1 s sedangkan periode kendali 0,08 s, sehingga
     # perintah yang sama diulang ~12 kali dan robot menembus pita berhenti.
     move_burst_s: float = 0.60
-    move_settle_s: float = 0.20
+    move_settle_s: float = 0.10
     # PWM terendah yang benar-benar menggerakkan robot maju/mundur (stall).
     # Perintah di bawah ini menghasilkan PWM 0, bukan dipaksa naik ke lantai:
     # memaksa lantai untuk galat kecil itulah yang membuat robot menembus
@@ -141,7 +141,7 @@ class ControlConfig:
     # memberi posisi baru. Dipakai rem prediktif supaya robot tidak melaju
     # penuh melewati pita berhenti. Ukur dari UI ("Deteksi ... ms"): 1520 ms
     # -> 1,52. Naikkan bila inferensi makin lambat.
-    detect_latency_s: float = 1.50
+    detect_latency_s: float = 1.70
     # Setelah sekian detik tanpa deteksi baru, perintah belok diredam bertahap
     # sampai nol pada target_timeout_s. Mencegah perintah lama diulang terus
     # saat inferensi lambat sehingga robot berputar melewati target.

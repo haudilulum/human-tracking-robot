@@ -106,13 +106,21 @@ control:
   # cukup untuk satu frame (target mengikuti robot, posisi berubah lambat,
   # jadi jeda boleh lebih pendek daripada jeda pencarian).
   move_burst_s: 0.30
-  move_settle_s: 0.20
+  # 0,10 (bukan 0,20): dengan burst 0,30 s, jeda 0,20 s hanya memberi duty
+  # 24% - robot terasa merayap pada galat menengah. Terukur (latensi 1,6 s,
+  # mulai 175 px): masuk pita berhenti 9,2 s -> 5,8 s tanpa overshoot
+  # tambahan. Jangan turun di bawah 0,10: jeda itu waktu roda berhenti
+  # supaya kamera sempat memberi posisi baru.
+  move_settle_s: 0.10
   # PWM minimum yang benar-benar menggerakkan motor maju/mundur.
   move_min_pwm: 45
   # Selang deteksi (detik). Robot bergerak buta selama ini sebelum kamera
   # memberi posisi baru, jadi rem prediktif memperhitungkannya. Dari UI:
   # "Deteksi 0.60 fps (1520 ms)" -> 1.52. Naikkan bila inferensi lebih lambat.
-  detect_latency_s: 1.50
+  # 1,70 sesuai angka UI IKONA ('Deteksi 0.60 fps (1600-1700 ms)'). Nilai
+  # 1,50 membuat rem prediktif mengerem 0,2 s terlalu optimis - pada PWM
+  # tinggi itu puluhan px tambahan yang menembus pita.
+  detect_latency_s: 1.70
   # PWM belok: LANTAI minimum agar motor bergerak (di bawah 40 motor diam
   # karena gesekan gearbox), bukan tambahan tetap. Besar sudut diatur
   # proportional_turn. Sebelumnya turn_pwm ditambahkan ke proportional_turn

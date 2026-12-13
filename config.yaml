@@ -127,7 +127,11 @@ control:
   # sini, jadi deg_per_pwm yang salah kalibrasi tidak lagi membuat robot
   # menyapu frame (53 derajat) dalam sepersekian detik lalu kehilangan target.
   # Satu koreksi penuh per frame inferensi (~1 s) = 22 derajat/detik.
-  turn_rate_max_dps: 22.0
+  # 22 deg/s dipilih saat pulsa hanya 0,08 s. Sekarang pulsa di-latch 0,20 s:
+  # batas laju rendah membuat desired jatuh ke 11 PWM (di bawah lantai 60),
+  # akumulator butuh enam periode untuk satu pulsa -> duty 33%, robot
+  # tersendat. Overshoot sudah dijaga anggaran sudut + latch.
+  turn_rate_max_dps: 45.0
   # Satu koreksi belok selesai dalam waktu ini (detik). Membuat laju putar
   # sebanding galat: galat 5 derajat -> 5 derajat/detik, galat 40 -> 40
   # (dibatasi turn_rate_max_dps). Satu siklus inferensi Pi 3B+ ~1,0 s.

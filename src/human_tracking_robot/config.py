@@ -76,7 +76,10 @@ class ControlConfig:
     # terukur, dan koreksi berikutnya menumpuk di atas koreksi yang belum
     # selesai - itu sumber overshoot.
     turn_burst_s: float = 0.20
-    turn_settle_s: float = 0.30
+    # Jeda minimum antar pulsa belok. HARUS lebih pendek dari turn_pulse_s:
+    # kalau lebih panjang, pulsa 0,24 s on disusul 0,30 s diam -> duty 44%
+    # dan robot bergerak tersendat. 0,10 s cukup untuk membaca ulang kotak.
+    turn_settle_s: float = 0.10
     # Batas gain belajar. Gain menyesuaikan selisih antara deg_per_pwm tertulis
     # dan laju putar sebenarnya, jadi kalibrasi manual cukup mendekati.
     turn_gain_min: float = 0.25
@@ -87,7 +90,14 @@ class ControlConfig:
     # detik. Acuan: lebar frame 53 derajat dan inferensi ~1 detik, jadi ~25
     # derajat/detik = satu koreksi penuh per frame - kamera selalu sempat
     # melihat target sebelum robot berbelok lagi.
-    turn_rate_max_dps: float = 22.0
+    # Batas laju sudut. 22 deg/s dulu dipilih saat pulsa hanya 0,08 s (satu
+    # periode), jadi overshoot per pulsa kecil. Sekarang pulsa di-latch 0,20 s
+    # sehingga satu pulsa menempuh ~24 derajat - batas laju rendah membuat
+    # desired jatuh ke 11 PWM, di bawah lantai 60, dan akumulator butuh enam
+    # periode untuk satu pulsa: duty 33% terbaca sebagai robot tersendat.
+    # Overshoot sudah dijaga anggaran sudut + latch, jadi batas laju boleh
+    # dinaikkan.
+    turn_rate_max_dps: float = 45.0
     # Satu koreksi belok harus selesai dalam waktu ini (detik), supaya
     # kecepatan putar sebanding galat: galat 5 derajat berputar 5 derajat
     # per detik, galat 40 derajat 40 per detik (dibatasi turn_rate_max_dps).

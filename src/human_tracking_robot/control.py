@@ -93,6 +93,11 @@ class TargetController:
         # selama turn_pulse_s, bukan satu tick.
         self._pulse_until: float = 0.0
         self._pulse_pwm: int = 0
+        # True bila kotak target pernah BENAR-BENAR bergeser sejak acuan
+        # sudut ditetapkan. Selama False, anggaran tidak boleh bertambah dari
+        # estimasi PWM - kalau bertambah, putaran imajiner menghabiskan
+        # anggaran sementara roda belum berputar dan robot berhenti.
+        self._moved_since_ref: bool = False
         # Anggaran putar: sudut (derajat) yang masih boleh ditempuh untuk
         # koreksi yang sedang berjalan. Dihitung ulang setiap ada deteksi
         # baru, lalu menyusut selama robot berputar. Tanpa ini perintah belok
@@ -342,15 +347,22 @@ class TargetController:
         # menembak lagi. Tanpa batas waktu, deteksi 0,60 fps berarti satu
         # pulsa per 1,67 detik - robot merangkak terlalu lambat untuk
         # mengejar target yang bergerak.
-        if (self._last_fire_box == self.locked_box
-                and now - self._last_fire_at < control.turn_settle_s
-                and now - self.last_seen_at <= control.stale_turn_s):
+        # Gerbang ini WAJIB berbasis waktu saja. Versi sebelumnya mensyaratkan
+        # kotak target BERUBAH sebelum boleh menembak lagi. Di lapangan
+        # (deteksi 0,60 fps, target diam di pinggir frame) kotak tidak pernah
+        # berubah, jadi gerbangnya menahan selamanya: robot menembak sekali
+        # lalu diam, menunggu perubahan yang tidak akan datang. Terukur hanya
+        # 25% duty - pulsa 0,24 s tiap 1,6 s - dan mata membacanya sebagai
+        # "tidak mau belok". Mode pencarian tidak melewati fungsi ini sama
+        # sekali, itu sebabnya search bisa berputar normal.
+        if now - self._last_fire_at < control.turn_settle_s:
             return 0, 0.0
         if self._lock_dx0 is None:
             self._lock_dx0 = dx
             self._lock_need_deg = galat_deg
             self._pulses_since_ref = 0
             self._ref_at = now
+            self._moved_since_ref = False
             return magnitude, galat_deg
 
         # Tanda dx berbalik = target sudah menyeberang titik tengah. Robot
@@ -376,8 +388,9 @@ class TargetController:
             self._lock_dx0 = dx
             self._lock_need_deg = abs(dx) * control.fov_deg
             self._burst_deg = 0.0
-            self._pulse_acc: float = 0.0
-            self._pulses_since_ref: int = 0
+            self._pulse_acc = 0.0
+            self._pulses_since_ref = 0
+            self._moved_since_ref = False
             # Tanda berbalik = pulsa sebelumnya MENYEBERANG. Acuan baru, jadi
             # sudut yang sudah ditempuh harus dinolkan; kalau tidak, sisa
             # sudut dihitung terhadap pulsa lama dan selalu 0 -> robot berhenti
@@ -463,6 +476,7 @@ class TargetController:
                 self._burst_deg = 0.0
                 self._pulses_since_ref = 0
                 self._ref_at = now
+                self._moved_since_ref = False
                 return magnitude, galat_deg
             return 0, 0.0
         sisa = self._lock_need_deg - tersapu
@@ -490,9 +504,18 @@ class TargetController:
         if terukur > 1e-6:
             # Sinkronkan estimasi ke kenyataan yang terukur.
             self._burst_deg = terukur
-        # Poros: kedua roda menyumbang putaran.
-        self._burst_deg += 2.0 * magnitude * control.deg_per_pwm * self._turn_gain \
-            * control.control_period_s
+            self._moved_since_ref = True
+        # Anggaran HANYA boleh bertambah dari putaran yang TERUKUR (kotak
+        # bergeser), atau dari estimasi PWM selama belum ada satu pun
+        # pengukuran.
+        #
+        # Versi sebelumnya selalu menambah anggaran dari estimasi PWM. Saat
+        # target diam di pinggir frame (kotak tidak bergeser sama sekali),
+        # anggaran terpakai oleh putaran IMAJINER: 28,2 derajat dianggap
+        # tersapu padahal kebutuhan cuma 26,5 dan roda belum menggelinding.
+        # Akibatnya siklus 2,16 detik berisi 0,24 detik on lalu 1,92 detik
+        # diam menunggu acuan baru - terbaca di lapangan sebagai "robot tidak
+        # mau belok". Gerakan nyata tidak pernah berbohong; estimasi bisa.
         return magnitude, max(0.0, sisa)
 
     def _move_pwm(self, desired: float, control: ControlConfig) -> int:

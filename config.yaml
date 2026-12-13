@@ -246,7 +246,11 @@ hardware:
   left_rear_pwm_pin: 22     # driver kiri, IN3 (PWM)
   left_rear_dir_pin: 23     # driver kiri, IN4 (arah)
   right_front_pwm_pin: 5    # driver kanan, IN1 (PWM)
-  right_front_dir_pin: 6    # driver kanan, IN2 (arah)
+  # 12 (dulu 6): pin 6 tidak bisa turun ke LOW - perintah MAJU jadi IN1=IN2=1
+  # = rem H-bridge, roda cuma berdengung, sedangkan MUNDUR jalan normal.
+  # Terbukti pindah ke 12 -> maju normal.
+  right_front_dir_pin: 12
   right_rear_pwm_pin: 13    # driver kanan, IN3 (PWM)
-  right_rear_dir_pin: 19    # driver kanan, IN4 (arah)
+  # 16 (dulu 19): alasan sama dengan right_front_dir_pin.
+  right_rear_dir_pin: 16
   pwm_frequency_hz: 1000

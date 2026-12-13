@@ -53,7 +53,9 @@ control:
   # blur sehingga model tidak menemukan target sama sekali.
   # Jangan di bawah turn_pwm (40): di bawah lantai stall motor tidak bergerak
   # sama sekali, jadi robot diam padahal seharusnya menyapu.
-  search_pwm: 40
+  # HARUS >= turn_pwm (60): kalau lebih rendah, sapuan pencarian lebih lemah
+  # daripada belok biasa dan motor diam walau status "mencari" tampil.
+  search_pwm: 60
   # Mencari target TIDAK berputar terus: berputar sambil kamera bergerak
   # membuat gambar blur, model tidak menemukan apa pun. Putar 0,20 s lalu
   # diam 1,0 s - duty ~17%, rerata putar ~9 PWM, dan setiap jeda pasti
@@ -62,7 +64,11 @@ control:
   # untuk setidaknya satu frame inferensi (~1 s di Pi 3B+). Duty 14% -> sapuan
   # lambat tapi kamera selalu punya frame tajam untuk diperiksa.
   search_burst_s: 0.20
-  search_settle_s: 1.20
+  # Jeda diam setelah sapuan. HARUS > satu siklus inferensi (~1,7 s di model
+  # 320 Pi): 1,20 s membuat robot berputar lagi SEBELUM deteksi dari sapuan
+  # pertama selesai diproses, jadi target baru terlihat sementara robot
+  # sudah melewatinya. 3,5 s = ~2x waktu inferensi.
+  search_settle_s: 3.50
   # Sapuan penuh 360 derajat pada duty 30% butuh ~20 detik, bukan 8.
   # Sapuan 9 derajat per 1,2 detik jeda = ~7 derajat/detik; 360 derajat
   # butuh ~52 detik. Timeout harus memberi ruang satu putaran penuh.
@@ -99,7 +105,10 @@ control:
   # proportional_turn. Sebelumnya turn_pwm ditambahkan ke proportional_turn
   # sehingga galat arah 0,11 langsung memerintah 101 PWM dan robot menyeberang
   # melewati target — dengan inferensi 1,75 s perintah itu diulang ~22 kali.
-  turn_pwm: 40
+  # Lantai PWM belok. 40 terbukti di bawah beban: MX1508 + gearbox menyeret
+  # lantai dan motor berdengung tanpa menggelinding -> "status BELOK tapi
+  # robot diam". 60 memberi torsi cukup untuk memutar beban.
+  turn_pwm: 60
   # Laju putar belok, derajat per detik. Batas SEBENARNYA: PWM dihitung dari
   # sini, jadi deg_per_pwm yang salah kalibrasi tidak lagi membuat robot
   # menyapu frame (53 derajat) dalam sepersekian detik lalu kehilangan target.
@@ -113,10 +122,13 @@ control:
   # kunci "anggaran habis". Kalau target tidak bergeser sama sekali setelah
   # sekian pulsa, deg_per_pwm jelas meleset jauh; melanjutkan blokir hanya
   # membuat robot diam permanen dengan status BELOK.
-  turn_give_up_pulses: 6
+  turn_give_up_pulses: 3
   # Sudut yang disapu per burst saat mencari target hilang, derajat.
   # 9 derajat = ~1/6 frame; cukup menggeser pandangan tanpa blur total.
-  search_burst_deg: 9.0
+  # 9 derajat terlalu sedikit (duty 3%, sapuan penuh ~4 menit). 30 derajat per
+  # burst = duty masuk akal, masih di bawah lebar frame 53 supaya kamera tidak
+  # blur sepanjang sapuan.
+  search_burst_deg: 30.0
   max_pwm: 180
   # Sudut belok: PWM = |dx| * proportional_turn, lalu dibatasi turn_max_pwm.
   #   0,10 -> 18 (kena lantai 40)   0,30 -> 33 (kena lantai 40)

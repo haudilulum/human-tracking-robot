@@ -36,21 +36,23 @@ class DetectionConfig:
 
 @dataclass
 class ControlConfig:
-    target_timeout_s: float
-    control_period_s: float
-    center_tolerance: float
-    distance_target_height_px: int
-    distance_tolerance_px: int
-    forward_pwm: int
-    reverse_pwm: int
+    target_timeout_s: float = 1.5
+    control_period_s: float = 0.08
+    center_tolerance: float = 0.10
+    distance_target_height_px: int = 300
+    distance_tolerance_px: int = 25
+    forward_pwm: int = 120
+    reverse_pwm: int = 90
     # PWM belok minimum agar motor bergerak; besarnya sudut diatur
     # proportional_turn. Nilai ini LANTAI, bukan tambahan tetap.
-    turn_pwm: int
-    max_pwm: int
-    proportional_turn: float
-    proportional_distance: float
-    left_invert: bool
-    right_invert: bool
+    # 60 (bukan 40): di bawah beban MX1508 + gearbox menyeret lantai dan
+    # motor berdengung tanpa menggelinding - "status BELOK tapi robot diam".
+    turn_pwm: int = 60
+    max_pwm: int = 180
+    proportional_turn: float = 110.0
+    proportional_distance: float = 1.10
+    left_invert: bool = False
+    right_invert: bool = False
     # Batas PWM khusus belok, terpisah dari max_pwm (yang dipakai maju/mundur).
     # Belok terlalu cepat membuat target keluar bidang pandang sebelum koreksi
     # berikutnya datang, jadi belok dibatasi lebih rendah dari max_pwm.
@@ -91,7 +93,7 @@ class ControlConfig:
     # setelah sekian pulsa, kalibrasi deg_per_pwm jelas meleset jauh dan
     # melanjutkan blokir hanya membuat robot diam permanen. 6 pulsa x 0,08 s
     # = 0,5 detik perintah; masih di bawah satu siklus inferensi.
-    turn_give_up_pulses: int = 6
+    turn_give_up_pulses: int = 3
     # Histeresis pita berhenti jarak (px tinggi kotak). Target harus keluar
     # pita sejauh ini sebelum robot bergerak lagi, kalau tidak robot berhenti-
     # maju-berhenti di sekitar batas pita karena noise tinggi kotak.
@@ -114,7 +116,10 @@ class ControlConfig:
     appearance_threshold: float = 0.55
     # Mencari ulang target yang hilang: berputar di tempat dengan PWM pelan
     # ke sisi terakhir target terlihat, dibatasi waktu supaya tidak muter terus.
-    search_pwm: int = 40
+    # HARUS >= turn_pwm. Kalau turn_pwm 60 dan search_pwm 40, sapuan
+    # pencarian justru lebih lemah daripada belok biasa -> motor diam saat
+    # mencari walau status "mencari" tampil.
+    search_pwm: int = 60
     # Sapuan POROS pada burst 9 derajat / jeda 1,2 detik menyapu ~7 derajat
     # per detik, jadi 360 derajat butuh ~52 detik. Timeout harus memberi
     # ruang untuk itu; kalau tidak robot menyerah sebelum menyelesaikan
@@ -132,12 +137,21 @@ class ControlConfig:
     # frame tajam. Dengan 30% x 55 PWM kira-kira 16 derajat per detik,
     # sapuan penuh 360 derajat butuh ~22 detik -> search_timeout_s 20.
     search_burst_s: float = 0.20
-    search_settle_s: float = 1.20
+    # Jeda diam setelah sapuan pencarian. HARUS lebih panjang daripada satu
+    # siklus inferensi: dengan model 320 di Pi, inferensi ~1,7 detik. 1,20
+    # detik berarti robot sudah berputar lagi SEBELUM deteksi dari sapuan
+    # pertama selesai diproses - target baru muncul di frame sementara robot
+    # sudah berbelok melewatinya. Acuan: 2x waktu inferensi.
+    search_settle_s: float = 3.50
     # Sudut yang disapu dalam SATU burst pencarian, derajat. Burst yang terlalu
     # panjang membuat kamera blur sepanjang sapuan; 9 derajat cukup untuk
     # menggeser bidang pandang tanpa mengaburkan seluruh frame. Durasi burst
     # dihitung dari angka ini, bukan ditulis tetap.
-    search_burst_deg: float = 9.0
+    # 9 derajat terlalu sedikit: satu burst menyapu 9 derajat lalu diam 3,5
+    # detik = duty 3%, sapuan penuh 360 derajat butuh ~4 menit. 30 derajat
+    # per burst memberi duty yang masuk akal dan masih jauh di bawah lebar
+    # frame (53) supaya kamera tidak blur sepanjang sapuan.
+    search_burst_deg: float = 30.0
 
 
 @dataclass

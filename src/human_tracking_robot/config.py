@@ -53,6 +53,10 @@ class ControlConfig:
     # tidak menggelinding, robot diam walau PWM di atas lantai. Mode
     # pencarian tidak terkena karena menembak kontinu 0,25 s.
     turn_pulse_s: float = 0.20
+    # Batas atas perpanjangan pulsa saat laju putar terukur lebih lambat dari
+    # dugaan (turn_gain < 1). Terlalu panjang = menyapu jauh melewati target
+    # sebelum kamera sempat memperbarui posisi.
+    turn_pulse_max_s: float = 0.45
     # Busur (maju sambil belok) hanya dipakai bila target SUDAH dekat tengah.
     # Di luar batas ini robot berputar di tempat dulu: target di pinggir frame
     # paling mudah keluar bidang pandang, dan memusatkannya lebih penting

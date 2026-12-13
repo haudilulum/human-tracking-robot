@@ -185,6 +185,10 @@ class TargetController:
         # segar. Penanda yang benar adalah kotak itu sendiri.
         self._last_fire_box: Optional[tuple] = None
         self._last_fire_at: float = -1e9
+        # Acuan belajar gain per pulsa: dx sebelum pulsa dan sudut yang
+        # diperkirakan keluar oleh pulsa itu.
+        self._gain_dx0: Optional[float] = None
+        self._gain_deg: float = 0.0
         # Berapa pulsa keluar sejak acuan sudut ditetapkan. Dipakai memutus
         # kunci "anggaran habis" ketika target tidak bergeser sama sekali.
         self._pulses_since_ref: int = 0
@@ -928,9 +932,37 @@ class TargetController:
                 else:
                     magnitude = self._pulse_pwm
             elif magnitude:
-                self._pulse_until = now + control.turn_pulse_s
+                # Panjang pulsa mengikuti laju putar yang TERUKUR, bukan yang
+                # ditebak. Dengan deg_per_pwm meleset 5x, pulsa 0,16 s hanya
+                # menyapu ~1 derajat: 26 pulsa untuk kebutuhan 26,5 dan 20
+                # detik terbuang. turn_gain di bawah 1 berarti laju nyata
+                # lebih lambat dari dugaan, jadi pulsa diperpanjang sebanding
+                # (dibatasi turn_pulse_max_s supaya tidak meliar saat gain
+                # sedang rendah sementara laju sebenarnya normal).
+                lama = control.turn_pulse_s / max(self._turn_gain, 0.2)
+                lama = min(lama, control.turn_pulse_max_s)
+                self._pulse_until = now + lama
                 self._pulse_pwm = magnitude
             if magnitude:
+                # Gain belajar dari SETIAP pulsa, bukan hanya saat menyeberang.
+                # Dulu gain hanya diperbarui ketika tanda dx berbalik, jadi
+                # dengan deg_per_pwm yang meleset 5x robot menembak 24 pulsa
+                # (dx 0,50 -> 0,11, sisa 20 detik) sementara anggaran
+                # dianggap belum habis: gain baru naik 1,00 -> 2,22 setelah
+                # 24 pulsa. Diukur per pulsa, selisih antara sudut yang
+                # diperkirakan dan pergeseran target nyata langsung terlihat
+                # dan gain mengejar dalam beberapa pulsa.
+                if self._gain_dx0 is not None and self._gain_deg > 1e-6:
+                    geser = abs(self._gain_dx0 - abs(dx)) * control.fov_deg
+                    if geser > 1e-6:
+                        rasio = geser / self._gain_deg
+                        self._turn_gain *= 0.7 + 0.3 * min(max(rasio, 0.2), 4.0)
+                        self._turn_gain = max(control.turn_gain_min,
+                                             min(control.turn_gain_max,
+                                                 self._turn_gain))
+                self._gain_dx0 = dx
+                self._gain_deg = (magnitude * control.turn_pulse_s
+                                  * control.deg_per_pwm * self._turn_gain)
                 # Pulsa keluar: deteksi ini sudah terpakai. Tunggu frame baru
                 # sebelum boleh menembak lagi.
                 self._last_fire_seen = self.last_seen_at

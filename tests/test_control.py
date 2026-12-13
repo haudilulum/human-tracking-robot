@@ -916,3 +916,49 @@ class TestDistanceFloor(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class SlowTurnRateTest(unittest.TestCase):
+    """Laju putar nyata jauh lebih lambat dari deg_per_pwm yang tertulis.
+
+    Diukur di lantai: satu roda saja berputar 20 derajat dalam 2 detik pada
+    PWM 100 -> 0,1 deg per PWM.s untuk satu roda, ~0,2 saat kedua roda
+    berlawanan. config.yaml menulis 1,0, lima kali lipat. Akibatnya anggaran
+    sudut dianggap cepat habis dan robot menembak puluhan pulsa untuk
+    kebutuhan yang kecil - "status BELOK tapi robot tidak belok".
+    """
+
+    NYATA = 0.2  # deg per PWM.s, dari pengukuran
+
+    def _run(self, dx0, secs=20.0, latency=1.60):
+        control = load_config(CONFIG_PATH).control
+        frame = 480
+        controller = TargetController(control)
+        height = control.distance_target_height_px
+        det = Detection(frame / 2 + dx0 * frame - 40, 20, 80, height, 0.9, None)
+        controller.lock(det.x, det.y, det.w, det.h)
+        controller.last_seen_at = 1000.0
+        t = 0.0
+        dx = dx0
+        nxt = 0.0
+        pulses = 0
+        while t < secs:
+            if t + 1e-9 >= nxt:
+                det = Detection(frame / 2 + dx * frame - 40, 20, 80,
+                                height, 0.9, None)
+                nxt += latency
+            cmd, _ = controller.command([det], frame, now=1000.0 + t)
+            if cmd.left or cmd.right:
+                pulses += 1
+                arah = 1 if cmd.left < 0 else -1
+                dx += arah * abs(cmd.left) * self.NYATA * 0.08 / control.fov_deg
+            t += 0.08
+        return dx, pulses
+
+    def test_edge_target_converges_with_slow_real_rate(self):
+        # Tanpa gain per pulsa: berakhir +0,238 setelah 26 pulsa.
+        for dx0 in (0.30, 0.50, 0.70):
+            dx, pulses = self._run(dx0)
+            self.assertLessEqual(abs(dx), 0.12,
+                                 "dx0 %.2f berakhir %+.3f (%d pulsa)"
+                                 % (dx0, dx, pulses))

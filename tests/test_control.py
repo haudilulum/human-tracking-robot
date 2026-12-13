@@ -147,16 +147,26 @@ class TargetControllerTest(unittest.TestCase):
         """
         controller = build_controller()
         h = controller.control.distance_target_height_px // 2  # jauh
-        controller.lock(560, 100, 80, h)
+        # Dekat tengah (di dalam arc_max_dx) tapi belum lolos toleransi:
+        # di sinilah busur dipakai. Di pinggir robot sengaja poros dulu.
+        cx = 640 / 2 + (controller.control.center_tolerance +
+                        controller.control.arc_max_dx) / 2 * 640
+        # Detection menerima x KIRI-ATAS, bukan titik tengah: geser setengah
+        # lebar kotak supaya pusatnya tepat di cx.
+        x0 = cx - 40
+        controller.lock(x0, 100, 80, h)
         maju = belok = False
         for i in range(40):
             cmd, _ = controller.command(
-                [Detection(560, 100, 80, h, 1.0)], frame_width=640,
+                [Detection(x0, 100, 80, h, 1.0)], frame_width=640,
                 now=controller.last_seen_at + 0.1 + i * 0.08)
             if cmd.left > 0 and cmd.right > 0:
                 maju = True
-                if cmd.left != cmd.right:
-                    belok = True
+            # Busur = kedua roda maju TAPI tidak sama besar (roda luar lebih
+            # cepat). Fase akumulator memberi (105,105) - lurus - dan itu
+            # bukan busur, jadi jangan dihitung.
+            if cmd.left > 0 and cmd.right > 0 and cmd.left != cmd.right:
+                belok = True
         self.assertTrue(maju, "target jauh harus memajukan robot")
         self.assertTrue(belok, "target di pinggir harus tetap membelokkan")
 

@@ -53,6 +53,11 @@ class ControlConfig:
     # tidak menggelinding, robot diam walau PWM di atas lantai. Mode
     # pencarian tidak terkena karena menembak kontinu 0,25 s.
     turn_pulse_s: float = 0.20
+    # Busur (maju sambil belok) hanya dipakai bila target SUDAH dekat tengah.
+    # Di luar batas ini robot berputar di tempat dulu: target di pinggir frame
+    # paling mudah keluar bidang pandang, dan memusatkannya lebih penting
+    # daripada mendekat. 0,20 = 20% lebar frame dari titik tengah.
+    arc_max_dx: float = 0.20
     max_pwm: int = 180
     proportional_turn: float = 110.0
     proportional_distance: float = 1.10
@@ -121,7 +126,7 @@ class ControlConfig:
     # Lama satu burst maju/mundur dan jeda sesudahnya. Sama alasannya dengan
     # burst belok: deteksi ~1 s sedangkan periode kendali 0,08 s, sehingga
     # perintah yang sama diulang ~12 kali dan robot menembus pita berhenti.
-    move_burst_s: float = 0.30
+    move_burst_s: float = 0.60
     move_settle_s: float = 0.20
     # PWM terendah yang benar-benar menggerakkan robot maju/mundur (stall).
     # Perintah di bawah ini menghasilkan PWM 0, bukan dipaksa naik ke lantai:

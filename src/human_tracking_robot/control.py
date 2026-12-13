@@ -98,6 +98,10 @@ class TargetController:
         # estimasi PWM - kalau bertambah, putaran imajiner menghabiskan
         # anggaran sementara roda belum berputar dan robot berhenti.
         self._moved_since_ref: bool = False
+        # Kotak + waktu burst maju/mundur terakhir. Sama seperti belok:
+        # gerbang berbasis kotak mencegah burst diulang pada data yang sama.
+        self._last_move_box: Optional[tuple] = None
+        self._last_move_at: float = -1e9
         # Anggaran putar: sudut (derajat) yang masih boleh ditempuh untuk
         # koreksi yang sedang berjalan. Dihitung ulang setiap ada deteksi
         # baru, lalu menyusut selama robot berputar. Tanpa ini perintah belok
@@ -552,6 +556,14 @@ class TargetController:
         """
         if now < self._move_settle_until:
             return 0
+        # Satu burst per deteksi SEGAR, alasan sama dengan belok: deteksi
+        # datang tiap ~1,5 s di Pi, sedangkan siklus burst hanya 0,5 s. Tanpa
+        # gerbang ini robot menembak tiga burst pada kotak yang sama, melewati
+        # pita berhenti, lalu deteksi berikutnya menyuruh mundur - dan
+        # sebaliknya. Oskilasi maju-mundur yang dilaporkan.
+        if (self._last_move_box == self.locked_box
+                and now - self._last_move_at < control.move_settle_s):
+            return 0
         if self._move_started is not None and self._move_action != action:
             # Arah berubah: tutup burst lama, mulai yang baru.
             self._move_started = None
@@ -564,7 +576,11 @@ class TargetController:
             self._move_settle_until = now + control.move_settle_s
             return 0
         desired = abs(distance_error) * control.proportional_distance
-        return self._move_pwm(desired, control)
+        magnitude = self._move_pwm(desired, control)
+        if magnitude:
+            self._last_move_box = self.locked_box
+            self._last_move_at = now
+        return magnitude
 
     def _pulsed(self, desired: float, control: ControlConfig,
                 sisa_deg: Optional[float] = None) -> int:
@@ -805,7 +821,15 @@ class TargetController:
             # Kalau jarak masih di luar pita, gabungkan belok dengan maju:
             # roda LUAR lebih cepat, roda DALAM tetap maju. Hasilnya busur
             # yang mendekat sekaligus memusatkan target.
-            if action == "BELOK" and distance_error < -control.distance_tolerance_px:
+            # Busur hanya bila target SUDAH dekat tengah. Kalau target masih
+            # di pinggir, memusatkan target lebih penting daripada mendekat:
+            # maju sambil belok mendorong robot ke arah target yang belum
+            # pasti, dan target di pinggir frame paling mudah keluar bidang
+            # pandang. Keluhan lapangan: "target dipinggir lalu di lock, robot
+            # langsung maju bukan belok" - busur dipakai terlalu dini.
+            arc_ok = (abs(dx) <= control.arc_max_dx
+                      and distance_error < -control.distance_tolerance_px)
+            if action == "BELOK" and arc_ok:
                 # Roda dalam TIDAK boleh nol: roda yang menyeret lantai
                 # memakan seluruh gaya putar (pelajaran dari versi poros).
                 # Lantai maju = ambang gerak, jadi kedua roda menggelinding.

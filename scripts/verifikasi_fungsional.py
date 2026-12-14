@@ -93,8 +93,17 @@ def cek_a2(config, mock: bool) -> None:
     driver.apply(cmd)
     state = tuple(driver.state)
     benar = state == (lf, lfb, lr, lrb, rf, rfb, rr, rrb) and lf == 120 and rf == 90
+    detail = f"state={state}"
+    # Pin arah dibaca balik dari chip; duty PWM tidak bisa dibaca lgpio,
+    # jadi yang diperiksa untuk PWM adalah nilai yang dikirim ke driver.
+    baca_arah = getattr(driver, "dir_levels", None)
+    if baca_arah is not None:
+        arah = tuple(baca_arah())
+        harap = (lfb, lrb, rfb, rrb)
+        benar = benar and arah == harap
+        detail += f", pin arah={arah}"
     catat("Penerjemahan perintah ke GPIO", "pengujian per kanal dengan roda terangkat",
-          benar, f"state={state}")
+          benar, detail)
     driver.close()
 
 

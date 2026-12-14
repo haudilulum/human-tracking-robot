@@ -86,6 +86,11 @@ class LgpioDriver:
         ]
         for pin in pins:
             lgpio.gpio_claim_output(self._chip, pin, 0)
+        # Cermin keadaan terakhir (duty, arah) per kanal, urutan sama dengan
+        # MockDriver.state. Dipakai skrip verifikasi fungsional: lgpio tidak
+        # menyediakan pembacaan balik duty PWM, jadi nilai yang diperintahkan
+        # dicatat di sini dan pin arah tetap dibaca sungguhan lewat gpio_read.
+        self.state: tuple[int, int, int, int, int, int, int, int] = (0,) * 8
 
     def apply(self, cmd: Command) -> Command:
         lg = self._lgpio
@@ -115,7 +120,17 @@ class LgpioDriver:
             (hw.right_rear_pwm_pin, rr_d),
         ):
             lg.tx_pwm(self._chip, pin, freq, duty * 100 / 255 if duty > 0 else 0)
+        self.state = (lf_d, lf_b, lr_d, lr_b, rf_d, rf_b, rr_d, rr_b)
         return cmd
+
+    def dir_levels(self) -> tuple[int, int, int, int]:
+        """Baca balik pin arah (kiri-depan, kiri-belakang, kanan-depan, kanan-belakang)."""
+        hw = self.hardware
+        return tuple(  # type: ignore[return-value]
+            self._lgpio.gpio_read(self._chip, pin)
+            for pin in (hw.left_front_dir_pin, hw.left_rear_dir_pin,
+                        hw.right_front_dir_pin, hw.right_rear_dir_pin)
+        )
 
     def apply_wheel(self, wheel: str, duty: int) -> None:
         """Nyalakan SATU roda saja. Untuk melacak roda yang tidak bergerak.

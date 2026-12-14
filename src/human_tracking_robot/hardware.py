@@ -48,17 +48,10 @@ def apply_command(cmd: Command, control: ControlConfig) -> tuple[int, int, int, 
     left_signed = _signed_magnitude(cmd.left, control.left_invert)
     right_signed = _signed_magnitude(cmd.right, control.right_invert)
 
-    # Plafon keras driver = plafon tertinggi yang boleh dipakai controller.
-    # Dulu di sini `control.max_pwm` (180), sehingga move_far_pwm 230 tidak
-    # pernah sampai ke motor - percepatan jarak jauh hanya dapat bagian
-    # duty-nya. Kebijakan tetap milik controller; driver hanya menjaga agar
-    # tidak ada duty di atas batas yang disepakati.
-    ceiling = max(control.max_pwm, getattr(control, "move_far_pwm", 0))
-
     def resolve(signed: int) -> tuple[int, int]:
         if signed == 0:
             return 0, 0
-        magnitude = constrain(abs(signed), 0, ceiling)
+        magnitude = constrain(abs(signed), 0, control.max_pwm)
         backward = 1 if signed < 0 else 0
         return magnitude, backward
 

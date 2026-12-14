@@ -65,11 +65,9 @@ class ControlConfig:
     turn_pulse_max_s: float = 0.45
     max_pwm: int = 180
     # Jarak jauh: bila tinggi kotak <= move_far_height_px (target 300, jadi
-    # di bawah separuh), robot boleh memakai PWM sampai move_far_pwm dan
-    # berjalan TANPA jeda burst. Hanya berlaku saat jauh - begitu target
-    # mendekat batasnya kembali max_pwm + jeda, supaya tidak menembus pita.
+    # di bawah separuh), robot berjalan TANPA jeda burst (duty 100%).
+    # PWM-nya TETAP dibatasi max_pwm - tidak ada plafon khusus jarak jauh.
     move_far_height_px: int = 120
-    move_far_pwm: int = 230
     proportional_turn: float = 110.0
     proportional_distance: float = 1.10
     # Batas gain px per (PWM*detik) hasil belajar. Tanpa batas, satu pengukuran

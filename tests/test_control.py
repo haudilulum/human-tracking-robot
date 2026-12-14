@@ -49,26 +49,10 @@ class ApplyCommandTest(unittest.TestCase):
         self.assertEqual(state[6], 120)
         self.assertEqual(state[7], 1)  # right-rear backward
 
-    def test_duty_never_exceeds_policy_ceiling(self):
-        """Driver memotong di plafon tertinggi kebijakan, bukan max_pwm.
-
-        Plafonnya max(max_pwm, move_far_pwm): controller boleh memakai
-        move_far_pwm saat target jauh, dan driver tidak boleh memotongnya
-        diam-diam (dulu potong di 180 sehingga boost 230 tidak pernah sampai
-        ke motor).
-        """
-        plafon = max(self.control.max_pwm, self.control.move_far_pwm)
+    def test_duty_never_exceeds_max(self):
         state = apply_command(Command(left=10_000, right=10_000), self.control)
-        self.assertEqual(state[0], plafon)
-        self.assertEqual(state[4], plafon)
-        self.assertGreaterEqual(plafon, self.control.max_pwm)
-
-    def test_normal_command_still_uses_max_pwm_policy(self):
-        """Perintah di atas max_pwm hanya terjadi saat target jauh; di luar itu
-        controller sendiri yang membatasi ke max_pwm."""
-        control = self.control
-        state = apply_command(Command(left=control.max_pwm, right=control.max_pwm), control)
-        self.assertEqual(state[0], control.max_pwm)
+        self.assertEqual(state[0], self.control.max_pwm)
+        self.assertEqual(state[4], self.control.max_pwm)
 
     def test_invert_flips_direction(self):
         forward = apply_command(Command(left=120), self.control)
@@ -1196,10 +1180,10 @@ class MoveFarTest(unittest.TestCase):
             t += control.control_period_s
         return puncak, nyala / total, control
 
-    def test_far_target_uses_boost_pwm_and_full_duty(self):
+    def test_far_target_runs_full_duty_within_max_pwm(self):
         puncak, duty, control = self._ukur(80)
-        self.assertGreater(puncak, control.max_pwm,
-                           "target jauh harus boleh melewati max_pwm")
+        self.assertLessEqual(puncak, control.max_pwm,
+                             "PWM tetap dibatasi max_pwm, tidak ada plafon jauh")
         self.assertGreater(duty, 0.95, "saat jauh tidak boleh ada jeda burst")
 
     def test_near_target_keeps_cap_and_burst_gap(self):
@@ -1208,10 +1192,8 @@ class MoveFarTest(unittest.TestCase):
                              "target dekat tidak boleh memakai PWM jauh")
         self.assertLess(duty, 0.95, "target dekat tetap memakai jeda burst")
 
-    def test_boost_limit_sane(self):
+    def test_far_threshold_sane(self):
         control = load_config(CONFIG_PATH).control
-        self.assertGreaterEqual(control.move_far_pwm, control.max_pwm)
-        self.assertLessEqual(control.move_far_pwm, 255)
         self.assertLess(control.move_far_height_px,
                         control.distance_target_height_px)
 

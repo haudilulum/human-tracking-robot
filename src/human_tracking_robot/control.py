@@ -600,19 +600,13 @@ class TargetController:
         # berdengung tanpa gerak. Berhenti hanya diputuskan oleh pita berhenti
         # (termasuk histeresis), bukan oleh PWM yang kebetulan terlalu kecil.
         magnitude = int(max(desired, control.move_min_pwm))
-        return min(magnitude, self._move_cap(control))
+        return min(magnitude, control.max_pwm)
 
     def _is_far(self, control: ControlConfig) -> bool:
         """Target masih jauh? Dasar: tinggi kotak, bukan galat, supaya
         nilainya tidak berubah-ubah saat robot bergerak."""
         h = self.last_height
         return h is not None and h <= control.move_far_height_px
-
-    def _move_cap(self, control: ControlConfig) -> int:
-        """Batas PWM maju/mundur. Saat jauh boleh lebih tinggi dari max_pwm."""
-        if self._is_far(control):
-            return max(control.max_pwm, min(control.move_far_pwm, 255))
-        return control.max_pwm
 
     def _move_within_burst(self, action: str, distance_error: float,
                            now: float, control: ControlConfig) -> int:

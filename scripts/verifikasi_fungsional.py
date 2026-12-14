@@ -75,8 +75,21 @@ def cek_a1(config) -> None:
 def cek_a2(config, mock: bool) -> None:
     cmd = Command(left=120, right=-90)
     lf, lfb, lr, lrb, rf, rfb, rr, rrb = apply_command(cmd, config.control)
-    driver = MockDriver(config.control, config.hardware) if mock else build_driver(
-        config.control, config.hardware, mock=False)
+    if mock:
+        driver = MockDriver(config.control, config.hardware)
+    else:
+        try:
+            driver = build_driver(config.control, config.hardware, mock=False)
+        except RuntimeError as exc:
+            # GPIO sedang dipegang layanan human-tracking: A2 tidak bisa diuji
+            # selama pin belum bebas. Hentikan layanan dulu, jangan menimpa
+            # hasil aspek lain dengan traceback.
+            sibuk = "busy" in str(exc).lower()
+            catat("Penerjemahan perintah ke GPIO",
+                  "pengujian per kanal dengan roda terangkat", False,
+                  "GPIO masih dipakai layanan - jalankan sudo systemctl stop "
+                  "human-tracking lalu ulangi" if sibuk else str(exc)[:90])
+            return
     driver.apply(cmd)
     state = tuple(driver.state)
     benar = state == (lf, lfb, lr, lrb, rf, rfb, rr, rrb) and lf == 120 and rf == 90

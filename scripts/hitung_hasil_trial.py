@@ -106,7 +106,9 @@ def mann_whitney(a: list[float], b: list[float]) -> dict:
     z = (u1 - mu) / sd if sd else 0.0
     # p dua sisi dari fungsi galat (aproksimasi normal baku).
     p = math.erfc(abs(z) / math.sqrt(2.0))
-    return {"U": round(u1, 1), "z": round(z, 2), "p": round(p, 4)}
+    # p disimpan apa adanya: pengaruh 320 vs 640 sangat besar sehingga
+    # pembulatan 4 desimal menjadikannya 0,0 dan menyulitkan pelaporan.
+    return {"U": round(u1, 1), "z": round(z, 2), "p": p}
 
 
 def main() -> int:

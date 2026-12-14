@@ -62,18 +62,23 @@ def rekam(config, kode: str, detik: float, mock: bool, outdir: Path) -> Path:
     baris = []
     t0 = time.monotonic()
     try:
-        # Tunggu deteksi pertama lalu kunci target awal.
+        # Tunggu deteksi pertama lalu kunci target awal: kotak TERBESAR,
+        # yaitu orang terdekat. Mengambil dets[0] bisa mengunci orang lain
+        # yang kebetulan terdeteksi lebih dulu, dan seluruh trial jadi
+        # mengikuti orang yang salah.
         deadline = time.monotonic() + 10.0
         target = None
         while time.monotonic() < deadline and target is None:
             _, dets = camera.snapshot()
             if dets:
-                target = dets[0]
+                target = max(dets, key=lambda d: d.w * d.h)
             else:
                 time.sleep(0.05)
         if target is None:
             raise SystemExit("tidak ada deteksi; periksa kamera/model atau pakai --mock")
         controller.lock(target.x, target.y, target.w, target.h, target.hist)
+        print(f"target dikunci: tinggi {target.h:.0f} px, "
+              f"pusat x {target.x + target.w / 2:.0f} px dari {frame_w} px")
 
         while time.monotonic() - t0 < detik:
             mulai = time.monotonic()

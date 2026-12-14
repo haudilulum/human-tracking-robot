@@ -35,6 +35,12 @@ detection:
   confidence: 0.35
   min_height_px: 50
   max_targets: 10
+  # Berapa siklus deteksi kosong yang masih ditoleransi sebelum kotak lama
+  # dilepas. Model 320 px sering meleset sesaat (orang menoleh/membungkuk,
+  # blur). Tanpa toleransi ini satu frame kosong langsung menghapus target,
+  # robot menganggapnya hilang, lalu memulai sapuan mencari 44 detik.
+  # 2 = satu kali meleset aman; tiga kosong berturut-turut baru dilepas.
+  dropout_cycles: 2
 control:
   # Harus lebih besar dari periode deteksi supaya motor tidak berhenti tiap
   # kali inferensi telat. Acuan: 1,5x waktu inferensi.
@@ -43,7 +49,10 @@ control:
   # Optical flow memperbarui kotak pada setiap frame kamera, jadi nilai ini
   # hanya menjadi pengaman ketika frame berhenti datang. Untuk model 320
   # (~1,03 s/frame) nilai 1,5 = 1,5x waktu inferensi.
-  target_timeout_s: 1.5
+  # Harus LEBIH LAMA dari selang deteksi nyata (terukur 1,52-1,70 s) + jitter.
+  # Dengan 1,5 target sempat dinyatakan hilang tepat sebelum deteksi
+  # berikutnya datang.
+  target_timeout_s: 2.5
   # Mencari ulang target yang hilang lewat timeout: berputar di tempat
   # dengan search_pwm ke sisi terakhir target terlihat. Gerbang penampilan
   # menolak orang lain; lewat search_timeout_s robot menyerah & lepas lock.
@@ -206,6 +215,11 @@ control:
   # lama. Naikkan supaya maju tegas; pita berhenti + histeresis yang menjaga
   # agar tidak menembus, bukan besaran PWM.
   proportional_distance: 1.10
+  # Batas gain belajar px per (PWM*detik). Kalau robot mentok sehingga tinggi
+  # kotak tidak berubah, satu pengukuran buruk bisa menjatuhkan gain -> rem
+  # prediktif mengizinkan kecepatan penuh padahal dekat pita.
+  px_gain_min: 0.05
+  px_gain_max: 5.0
   left_invert: false
   right_invert: false
   # Kemiripan histogram torso minimal saat mengunci ulang target.

@@ -63,6 +63,9 @@ class CameraService:
         self._detected: List[Detection] = []
         self._detected_seq = 0
         self._tracked_seq = -1
+        # Berapa kali berturut-turut detektor mengembalikan kosong sementara
+        # kotak lama masih ditahan (lihat dropout_cycles).
+        self._dropout = 0
         self._tracker = BoxFlowTracker(
             enabled=getattr(config.camera, "flow_enabled", True)
         )
@@ -213,7 +216,23 @@ class CameraService:
                 detected = list(self._detected)
             if seq != self._tracked_seq:
                 self._tracked_seq = seq
-                detections = self._tracker.reset(frame, detected)
+                # Deteksi meleset satu-dua siklus bukan berarti orangnya
+                # hilang: model 320 px sering gagal saat orang menoleh,
+                # membungkuk, atau sesaat blur. Dulu daftar kosong langsung
+                # mengosongkan kotak, target dianggap hilang setelah 1,5 s,
+                # lalu robot memulai sapuan mencari 44 detik - hanya karena
+                # satu frame.
+                # Sekarang kotak terakhir dilepas HANYA setelah beberapa
+                # siklus berturut-turut kosong; di antaranya tetap digeser
+                # optical flow.
+                batas = int(getattr(self.config.detection, "dropout_cycles", 0))
+                lewat = getattr(self, "_dropout", 0)
+                if not detected and lewat < batas and self._tracker.has_boxes():
+                    self._dropout = lewat + 1
+                    detections = self._tracker.update(frame)
+                else:
+                    self._dropout = 0
+                    detections = self._tracker.reset(frame, detected)
             else:
                 detections = self._tracker.update(frame)
             detections = [

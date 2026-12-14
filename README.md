@@ -904,10 +904,12 @@ Empat skrip lanjutan. Semua menulis hasilnya ke `data/eval/` atau
 
 ```bash
 # Tabel 4.2 - verifikasi fungsional 5 aspek (target, GPIO, sensor, dasbor, halangan)
-.venv/bin/python scripts/verifikasi_fungsional.py --mock
+sudo systemctl stop human-tracking-robot
+PYTHONPATH=src .venv/bin/python scripts/verifikasi_fungsional.py
 #    LULUS/GAGAL per aspek -> data/eval/tabel_4_2.json
-#    Di Pi dengan GPIO sungguhan: jalankan tanpa --mock
-#    Dasbor yang sedang berjalan diuji lewat HTTP: --host http://localhost:8000
+#    A2 memakai pin sungguhan, jadi layanan HARUS berhenti dulu: kalau tidak,
+#    lgpio menjawab "GPIO busy". Tanpa --host, A4 diuji lewat Flask test client.
+#    --mock: tanpa GPIO sama sekali (bentuk keluaran, bukan data laporan).
 
 # Tabel 4.3 - precision, recall, F1, latensi per SESI x metode (IoU 0.5)
 #    Evaluasi frame-level: frame diam dari Tabel 3.2 (robot berhenti).
@@ -919,10 +921,15 @@ Empat skrip lanjutan. Semua menulis hasilnya ke `data/eval/` atau
 .venv/bin/python scripts/eval_deteksi.py --sesi S1 --latih-baseline
 
 # Tabel 4.4 + 4.6 - satu baris per trial, lalu rekap rerata ± SD
+#    Jalur utama: 50 CSV dari rekam_respons.py -> tabel 4.4 dan 4.6 sekaligus.
+.venv/bin/python scripts/hitung_hasil_trial.py --s5-gagal S5-04,S5-09
+#    -> data/trial/tabel_4_4.csv  (satu baris per trial)
+#    -> data/trial/tabel_4_6.json (rerata ± SD, CI 95 %, Mann-Whitney 320 vs 640)
+#    Kriteria sukses Tabel 3.4: S1/S2 gagal bila ada celah > 3 s, S3/S4 gagal
+#    bila rerata tinggi 3 detik terakhir di luar 270-330 px, S5 dinilai manual
+#    lewat --s5-gagal.
+#    rekap_trial.py tetap ada untuk trial yang dicatat sebagai JSON log:
 .venv/bin/python scripts/rekap_trial.py --log data/trial/S1-01.json
-.venv/bin/python scripts/rekap_trial.py --trial S1-01 --rmse 14.2 \
-    --fps 11.2 --latency 89 --sukses 1
-#    -> data/trial/tabel_4_4.csv + ringkasan per skenario
 #    Nama trial: <skenario>-<nomor>, 5 skenario x 10 ulangan = 50 baris.
 #    Metode tidak masuk nama trial: hanya metode usulan yang mengendalikan
 #    robot. Baseline HOG tidak bisa jalan real-time (6x lebih lambat), jadi
@@ -930,8 +937,12 @@ Empat skrip lanjutan. Semua menulis hasilnya ke `data/eval/` atau
 #    Log JSON minimal: {"galat_px": [...], "fps":, "latency_ms":, "sukses":}
 
 # Tabel 4.5 + 4.6 - latensi, FPS, CPU, RAM (dari /proc, tanpa psutil)
-.venv/bin/python scripts/ukur_komputasi.py --synthetic --imgsz 640 --frames 20
-#    -> data/eval/tabel_4_5.json (dengan --imgsz 320/640) dan tabel_4_6.json (tanpa --imgsz)
+.venv/bin/python scripts/ukur_komputasi.py --frames 30 --imgsz 320
+.venv/bin/python scripts/ukur_komputasi.py --frames 30 --imgsz 640
+#    -> data/eval/tabel_4_5.json, dikunci per ukuran masukan ({"320": ..., "640": ...})
+#    Tanpa --imgsz: memakai model di config.yaml dan juga menulis tabel_4_6.json.
+#    Setiap entri menyimpan sampel mentah (latensi_semua, cpu_semua, ram_semua)
+#    karena Tabel 4.6 menuntut SD, CI 95 %, dan uji Mann-Whitney.
 
 # Gambar 4.2 - grafik respons kendali (tinggi kotak, galat arah, PWM terhadap waktu)
 .venv/bin/python scripts/rekam_respons.py --kode S1 --detik 20
@@ -990,13 +1001,15 @@ scripts/                        # skrip pengumpul data laporan
 ├── rekam_sesi.py               # rekam video sesi (Tabel 3.2)
 ├── ambil_frame_anotasi.py      # ekstrak frame untuk anotasi
 ├── hitung_dataset.py           # rekap durasi/frame/anotasi
-├── rekam_respons.py            # grafik respons kendali (Gambar 4.2)
+├── rekam_respons.py            # grafik respons kendali (Gambar 4.2) + CSV trial
 ├── verifikasi_fungsional.py    # 5 aspek fungsional (Tabel 4.2)
 ├── eval_deteksi.py             # precision/recall/F1 (Tabel 4.3)
-├── rekap_trial.py              # rekap trial robot-level (Tabel 4.4, 4.6)
-└── ukur_komputasi.py           # latensi/FPS/CPU/RAM (Tabel 4.5, 4.6)
+├── hitung_hasil_trial.py       # 50 CSV -> Tabel 4.4 dan 4.6
+├── rekap_trial.py              # rekap trial dari JSON log (Tabel 4.4)
+├── ukur_komputasi.py           # latensi/FPS/CPU/RAM (Tabel 4.5, 4.6)
+└── ambil_hasil_pi.sh           # tarik data hasil uji dari Pi ke laptop
 
-tests/                          # 149 unit test, tanpa hardware
+tests/                          # 201 unit test, tanpa hardware
 data/                           # tidak di-track git (*), dihasilkan di perangkat
 ├── video/  frame/  label/      # bahan Tabel 3.2 dan 4.3
 ├── trial/  respons/  eval/     # keluaran skrip pengukuran

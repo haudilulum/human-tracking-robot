@@ -58,12 +58,21 @@
   let locked = false;
 
   $("stream").addEventListener("click", async (ev) => {
-    const rect = ev.currentTarget.getBoundingClientRect();
     const img = ev.currentTarget;
-    const scaleX = img.naturalWidth / rect.width || 1;
-    const scaleY = img.naturalHeight / rect.height || 1;
-    const x = (ev.clientX - rect.left) * scaleX;
-    const y = (ev.clientY - rect.top) * scaleY;
+    const rect = img.getBoundingClientRect();
+    // object-fit: contain menyisakan pita kosong bila aspek frame != aspek
+    // wadah. Tanpa koreksi ini klik bergeser dan /lock menjawab "no detection
+    // under click" walau orangnya jelas terlihat.
+    const scale = Math.min(rect.width / img.naturalWidth,
+                           rect.height / img.naturalHeight) || 1;
+    const shownW = img.naturalWidth * scale;
+    const shownH = img.naturalHeight * scale;
+    const offX = rect.left + (rect.width - shownW) / 2;
+    const offY = rect.top + (rect.height - shownH) / 2;
+    const px = (ev.clientX - offX) / scale;
+    const py = (ev.clientY - offY) / scale;
+    if (px < 0 || py < 0 || px > img.naturalWidth || py > img.naturalHeight) return;
+    const x = px, y = py;
     const res = await fetch("/lock", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

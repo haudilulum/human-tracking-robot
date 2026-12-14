@@ -79,12 +79,26 @@ def create_app(config, camera: CameraService, controller: TargetController, driv
             y = float(data["y"])
         except (KeyError, TypeError, ValueError):
             return jsonify({"ok": False, "error": "x and y required"}), 400
+        # Frame basi = kotak yang diklik bukan orang yang benar-benar ada di
+        # depan kamera sekarang. Lock dari frame basi membuat robot berbelok
+        # ke posisi lama dan target langsung hilang. run_control_loop sudah
+        # membuang deteksi basi; endpoint lock harus melakukan hal yang sama.
+        age = camera.frame_age(time.monotonic())
+        if age is not None and age > config.control.target_timeout_s:
+            return jsonify({
+                "ok": False,
+                "error": "frame basi %.1f s - tunggu gambar bergerak" % age,
+            }), 409
         detections = camera.snapshot()[1]
+        # Kotak bertumpuk: ambil yang PALING KECIL yang mengandung titik klik.
+        # Kotak besar biasanya orang yang lebih dekat kamera atau kotak gabungan;
+        # memilih yang pertama membuat klik pada orang kanan bisa mengunci
+        # orang kiri, lalu target langsung hilang.
         target = None
         for det in detections:
             if det.x <= x <= det.x + det.w and det.y <= y <= det.y + det.h:
-                target = det
-                break
+                if target is None or det.w * det.h < target.w * target.h:
+                    target = det
         if target is None:
             return jsonify({"ok": False, "error": "no detection under click"}), 404
         controller.lock(target.x, target.y, target.w, target.h, hist=target.hist)

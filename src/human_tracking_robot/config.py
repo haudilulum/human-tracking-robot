@@ -213,7 +213,7 @@ class ControlConfig:
     # detik = duty 3%, sapuan penuh 360 derajat butuh ~4 menit. 30 derajat
     # per burst memberi duty yang masuk akal dan masih jauh di bawah lebar
     # frame (53) supaya kamera tidak blur sepanjang sapuan.
-    search_burst_deg: float = 30.0
+    search_burst_deg: float = 10.0
 
 
 @dataclass

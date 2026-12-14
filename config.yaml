@@ -74,10 +74,9 @@ control:
   # lambat tapi kamera selalu punya frame tajam untuk diperiksa.
   # Cap durasi burst. 0,20 s memotong sapuan 30 derajat menjadi 24 (laju
   # 120 deg/s), jadi sudut per siklus lebih kecil dari yang dirancang.
-  # Dinaikkan 0,40 -> 1,50 setelah deg_per_pwm dikalibrasi 0,2: sapuan 30
-  # derajat pada PWM 60 butuh 30/(2*60*0,2) = 1,25 s. Cap lama 0,40 memotong
-  # tiap burst jadi 9,6 derajat sehingga satu putaran butuh 40+ hentian.
-  search_burst_s: 1.50
+  # Langkah halus: 10 derajat butuh 10/(2*60*0,2) = 0,42 s putar, cap 0,50.
+  # Hasil ukur simulasi: 41 langkah, 158,7 s, tubuh berputar 459 derajat.
+  search_burst_s: 0.50
   # Jeda diam setelah sapuan. HARUS > satu siklus inferensi (~1,7 s di model
   # 320 Pi): 1,20 s membuat robot berputar lagi SEBELUM deteksi dari sapuan
   # pertama selesai diproses, jadi target baru terlihat sementara robot
@@ -88,7 +87,9 @@ control:
   # laju nyata yang jauh lebih lambat butuh ~145 s untuk satu putaran -
   # dengan 120 s robot menyerah di ~343 derajat dan target di sisi lain
   # tidak pernah terlihat.
-  search_timeout_s: 200.0
+  # 45 langkah x (0,42 s putar + 3,5 s diam) = ~159 s untuk 450 derajat;
+  # jaring pengaman diberi margin 80 s.
+  search_timeout_s: 240.0
   # Sapuan berhenti setelah sudut ini, dihitung dari PWM yang benar-benar
   # keluar. 450 = satu putaran lebih 90 derajat: kelebihan itu menutup celah
   # di sisi awal sapuan (target yang tepat berada di tepi frame saat lock
@@ -184,11 +185,9 @@ control:
   # target sebelum kamera sempat mengoreksi. Naikkan bila kamera lebih lambat.
   turn_wait_fresh_s: 2.0
   # Sudut yang disapu per burst saat mencari target hilang, derajat.
-  # 9 derajat = ~1/6 frame; cukup menggeser pandangan tanpa blur total.
-  # 9 derajat terlalu sedikit (duty 3%, sapuan penuh ~4 menit). 30 derajat per
-  # burst = duty masuk akal, masih di bawah lebar frame 53 supaya kamera tidak
-  # blur sepanjang sapuan.
-  search_burst_deg: 30.0
+  # 10 derajat = paling halus: 1/5 lebar frame 53, gambar tetap tajam dan
+  # setiap langkah masih sempat dideteksi. 30 derajat terasa melompat.
+  search_burst_deg: 10.0
   max_pwm: 180
   # Jarak jauh: tinggi kotak <= move_far_height_px (target 300) berjalan tanpa
   # jeda burst, jadi duty 100%. PWM TETAP dibatasi max_pwm 180. Diukur: mulai

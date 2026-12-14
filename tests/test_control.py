@@ -1110,6 +1110,49 @@ class CenterToleranceTest(unittest.TestCase):
                         "koreksi tengah memakai poros: kedua roda berlawanan")
 
 
+class SearchSweepTest(unittest.TestCase):
+    """Sapuan mencari harus memakai gain yang dipelajari, bukan angka mentah.
+
+    Dulu akumulasi sudut memakai deg_per_pwm apa adanya. Kalau laju putar
+    nyata jauh lebih lambat, robot menganggap 360 derajat sudah tercapai
+    padahal tubuh baru berputar seperempat putaran - target di sisi lain
+    tidak pernah terlihat.
+    """
+
+    def _sapu(self, gain, batas=400.0):
+        control = load_config(CONFIG_PATH).control
+        controller = TargetController(control)
+        controller._turn_gain = gain
+        controller.lock(150, 20, 80, 200)
+        controller.last_seen_at = 0.0
+        t = 0.0
+        fisik = 0.0
+        while t < batas:
+            cmd, _ = controller.command([], 480, now=t)
+            fisik += (cmd.right - cmd.left) * control.deg_per_pwm * gain \
+                * control.control_period_s
+            t += control.control_period_s
+            if controller.locked_box is None:
+                break
+        return t, abs(fisik)
+
+    def test_slow_real_rate_still_sweeps_full_circle(self):
+        t, fisik = self._sapu(0.2)
+        self.assertGreaterEqual(fisik, 300.0,
+                                "sapuan berhenti sebelum satu putaran penuh")
+        self.assertGreater(t, 60.0, "berhenti terlalu cepat untuk laju lambat")
+
+    def test_nominal_gain_sweeps_about_one_circle(self):
+        _, fisik = self._sapu(1.0)
+        self.assertGreaterEqual(fisik, 300.0)
+        self.assertLessEqual(fisik, 440.0)
+
+    def test_timeout_is_only_a_safety_net(self):
+        control = load_config(CONFIG_PATH).control
+        self.assertGreaterEqual(control.search_timeout_s, 150.0,
+                                "timeout memotong sapuan sebelum 360 derajat")
+
+
 class MoveFarTest(unittest.TestCase):
     """Target jauh boleh lebih cepat; target dekat tetap dibatasi.
 

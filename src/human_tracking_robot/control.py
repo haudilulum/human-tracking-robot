@@ -767,7 +767,12 @@ class TargetController:
         # tetap. search_pwm poros bisa 80 derajat/detik; burst 0,30 detik
         # berarti 24 derajat - hampir setengah frame, kamera blur sepanjang
         # sapuan dan target terlewat.
-        laju = 2.0 * control.search_pwm * control.deg_per_pwm
+        # Laju memakai gain yang SUDAH dipelajari dari koreksi belok: selama
+        # ini sapuan memakai deg_per_pwm mentah, jadi kalau angka itu meleset
+        # robot berhenti mencari setelah seperempat putaran (akumulasi 360
+        # derajat versi angka, tubuh baru 76).
+        laju = (2.0 * control.search_pwm * control.deg_per_pwm
+                * max(self._turn_gain, 0.05))
         burst_s = (control.search_burst_deg / laju) if laju > 1e-9 \
             else control.search_burst_s
         burst_s = min(max(burst_s, 0.05), control.search_burst_s)
@@ -794,8 +799,9 @@ class TargetController:
         besar = min(control.search_pwm, control.max_pwm)
         # Akumulasi sudut nyata per tick kendali (0,08 s). Dipakai untuk
         # berhenti tepat setelah 360 derajat.
-        self._search_deg += 2.0 * besar * control.deg_per_pwm \
-            * control.control_period_s
+        self._search_deg += (2.0 * besar * control.deg_per_pwm
+                             * max(self._turn_gain, 0.05)
+                             * control.control_period_s)
         if self._search_dir < 0:
             return Command(-besar, besar)
         return Command(besar, -besar)

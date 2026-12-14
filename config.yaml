@@ -78,7 +78,12 @@ control:
   # timer. 55 s terlalu pendek: 12 siklus x (0,25 putar + 3,5 diam) = 45 s,
   # jadi timer lama memotong tepat sebelum 360 - dilaporkan berhenti di
   # 300-320 derajat.
-  search_timeout_s: 120.0
+  # Jaring pengaman saja; sapuan berhenti karena sudut (search_full_deg).
+  # Dinaikkan 120 -> 200 karena sejak sapuan memakai gain hasil belajar,
+  # laju nyata yang jauh lebih lambat butuh ~145 s untuk satu putaran -
+  # dengan 120 s robot menyerah di ~343 derajat dan target di sisi lain
+  # tidak pernah terlihat.
+  search_timeout_s: 200.0
   # Sapuan pencarian berhenti tepat setelah satu putaran penuh, dihitung dari
   # sudut PWM yang benar-benar keluar.
   search_full_deg: 360.0

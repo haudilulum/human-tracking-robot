@@ -137,11 +137,21 @@ def cek_a3(config, mock: bool) -> None:
         catat("Pembacaan tiga sensor ultrasonik", "pengamatan nilai jarak pada dasbor",
               False, "sensors.enabled=false pada config.yaml")
         return
-    guard.start()
+    # Jangan menyalakan thread guard lalu memanggil poll() lagi dari thread ini:
+    # dua pembaca memicu TRIG pin yang sama hampir bersamaan sehingga gema
+    # saling bertabrakan, dan sensor yang dibaca lebih dulu (kiri) kembali None
+    # walau sensornya sehat. Cukup satu thread pembaca, diulang beberapa kali
+    # karena gema pertama setelah GPIO diklaim sering belum tertangkap.
     try:
-        nearest = guard.poll()
-        d = guard.distances()
-        ok = nearest is not None and len(d) == 3 and all(v is not None for v in d.values())
+        nearest = None
+        d: dict = {}
+        for _ in range(8):
+            nearest = guard.poll()
+            d = guard.distances()
+            if len(d) == 3 and all(v is not None for v in d.values()):
+                break
+            time.sleep(0.12)
+        ok = len(d) == 3 and all(v is not None for v in d.values())
         catat("Pembacaan tiga sensor ultrasonik", "pengamatan nilai jarak pada dasbor",
               ok, f"nearest={nearest} cm, {d}")
     finally:

@@ -139,6 +139,12 @@ def main(argv=None) -> int:
         "fps": round(fps, 2),
         "cpu_persen": round(statistics.fmean(cpu), 1),
         "ram_mb": round(statistics.fmean(ram), 1),
+        # Sampel mentah: Tabel 4.6 meminta rerata +/- SD dengan interval
+        # kepercayaan 95 % dan uji Mann-Whitney antara 320 dan 640 - keduanya
+        # tidak bisa dihitung dari ringkasan saja.
+        "latensi_semua": [round(v, 1) for v in latensi],
+        "cpu_semua": [round(v, 1) for v in cpu],
+        "ram_semua": [round(v, 1) for v in ram],
     }
     print(f"model      : {cfg.model_path} ({cfg.input_width}px)")
     print(f"frame      : {sumber} | threads {threads}")

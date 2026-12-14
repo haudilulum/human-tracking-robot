@@ -1019,3 +1019,45 @@ class MoveFloorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class MoveBurstDutyTest(unittest.TestCase):
+    """Burst maju harus benar-benar berjalan move_burst_s, tidak dipotong.
+
+    Gerbang "satu burst per kotak" dulu memakai waktu tembak TERAKHIR tanpa
+    memeriksa apakah burst masih berjalan, jadi setiap tick di dalam burst
+    memblokir tick berikutnya. Burst 0,30 s terpotong jadi satu tick 0,08 s
+    dan duty maju hanya 35% - di lantai terbaca "maju merambat" padahal
+    target masih jauh dan PWM sudah 147.
+    """
+
+    def test_burst_runs_full_length(self):
+        control = load_config(CONFIG_PATH).control
+        controller = TargetController(control)
+        h = control.distance_target_height_px * 0.5  # target jauh
+        controller.lock(200, 20, 80, h)
+        controller.last_seen_at = 1000.0
+        jejak = []
+        for i in range(75):  # 6 detik
+            period = control.control_period_s
+            cmd, _ = controller.command(
+                [Detection(200, 20, 80, h, 0.9)], 480, now=1000.0 + i * period)
+            jejak.append(bool(cmd.left or cmd.right))
+        duty = sum(jejak) / len(jejak)
+        self.assertGreaterEqual(duty, 0.55,
+                                f"duty maju hanya {duty:.0%}; burst terpotong")
+        # Burst harus muncul sebagai blok, bukan kedipan satu tick.
+        runs, panjang = [], 0
+        for nyala in jejak:
+            if nyala:
+                panjang += 1
+            elif panjang:
+                runs.append(panjang)
+                panjang = 0
+        if panjang:
+            runs.append(panjang)
+        self.assertGreaterEqual(max(runs), 3, f"burst terpanjang {runs}")
+
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -604,7 +604,15 @@ class TargetController:
         # gerbang ini robot menembak tiga burst pada kotak yang sama, melewati
         # pita berhenti, lalu deteksi berikutnya menyuruh mundur - dan
         # sebaliknya. Oskilasi maju-mundur yang dilaporkan.
-        if (self._last_move_box == self.locked_box
+        # Gerbang ini hanya boleh menahan MULAINYA burst baru, bukan
+        # memotong burst yang sedang berjalan. Versi lama memakai
+        # _last_move_at (waktu tembak terakhir) tanpa syarat itu, sehingga
+        # setiap tick di dalam burst langsung memblokir tick berikutnya:
+        # burst 0,30 s terpotong jadi satu tick 0,08 s dan duty maju cuma
+        # 35%. Di lantai terbaca sebagai "maju merambat" walau target masih
+        # jauh dan PWM 147.
+        if (self._move_started is None
+                and self._last_move_box == self.locked_box
                 and now - self._last_move_at < control.move_settle_s):
             return 0
         if self._move_started is not None and self._move_action != action:

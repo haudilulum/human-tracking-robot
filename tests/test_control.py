@@ -259,36 +259,37 @@ class TargetControllerTest(unittest.TestCase):
                 dx -= (abs(cmd.left) * controller.control.deg_per_pwm
                        * controller.control.control_period_s) / controller.control.fov_deg
             t += controller.control.control_period_s
-        # Yang penting bukan JUMLAH pulsa (satu per deteksi, jadi sebanding
-        # lama simulasi), melainkan: tidak menyeberang dan tidak berosilasi.
-        self.assertGreater(dx, 0.0, f"menyeberang ke dx {dx:+.3f}")
-        self.assertLess(abs(dx), 0.30, f"masih jauh dari tengah: dx {dx:+.3f}")
+        # Sejak pemendekan pulsa dipindah ke DURASI, satu pulsa bisa
+        # menyeberangi titik tengah sedikit. Yang penting bukan tanda dx,
+        # melainkan: berhenti di dalam toleransi dan tidak berputar terus.
+        self.assertLessEqual(abs(dx), controller.control.center_tolerance + 0.02,
+                             f"melewati toleransi: dx {dx:+.3f}")
+        self.assertLess(n, 20, f"berputar terus: {n} pulsa")
 
     def test_small_error_turns_only_a_little(self):
         """Galat kecil tidak boleh dikoreksi sebesar galat besar.
 
-        Satu pulsa latch menyapu ~0,36-0,45 dx sedangkan toleransi tengah
-        0,10, jadi tanpa pemendekan galat 0,12 pun berputar 19 pulsa
-        bolak-balik. Pulsa dipendekkan sebanding galat: makin kecil galat,
-        makin kecil PWM yang keluar.
+        Sejak diukur bahwa motor baru bergerak di PWM 80, AMPLITUDO pulsa
+        tidak lagi diturunkan (pulsa di bawah 80 hanya berdengung). Yang
+        dipendekkan adalah DURASI. Jadi yang dibandingkan di sini adalah
+        lama motor menyala, bukan tinggi PWM-nya.
         """
         h = build_controller().control.distance_target_height_px
-        puncak = {}
+        lama = {}
         for dx0 in (0.12, 0.60):
             c = build_controller()
             c.lock(240 + dx0 * 480 - 40, 20, 80, h)
             c.last_seen_at = 1000.0
-            total, n = 0, 0
-            for i in range(40):
+            on = 0
+            for i in range(60):
                 cmd, _ = c.command(
                     [Detection(240 + dx0 * 480 - 40, 20, 80, h, 0.9)],
                     480, now=1000.0 + i * c.control.control_period_s)
                 if cmd.left:
-                    total += abs(cmd.left)
-                    n += 1
-            puncak[dx0] = total / max(n, 1)
-        self.assertLess(puncak[0.12], puncak[0.60],
-                        f"galat kecil harus mengoreksi lebih sedikit: {puncak}")
+                    on += 1
+            lama[dx0] = on * c.control.control_period_s
+        self.assertLess(lama[0.12], lama[0.60],
+                        f"galat kecil harus mengoreksi lebih sedikit: {lama}")
 
     def test_target_too_close_backs_off(self):
         controller = build_controller()
@@ -1056,6 +1057,57 @@ class MoveBurstDutyTest(unittest.TestCase):
         if panjang:
             runs.append(panjang)
         self.assertGreaterEqual(max(runs), 3, f"burst terpanjang {runs}")
+
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class CenterToleranceTest(unittest.TestCase):
+    """Di dalam toleransi tengah, status harus pindah ke MAJU/BERHENTI.
+
+    Target yang hanya sedikit di luar tengah dulu dibiarkan: toleransi 0,10
+    berarti 48 px dari 480 - mata melihat target jelas belum di tengah tapi
+    controller menganggapnya selesai, jadi robot diam.
+    """
+
+    def test_tolerance_is_fraction_of_frame_not_half_visible_error(self):
+        control = load_config(CONFIG_PATH).control
+        self.assertLessEqual(control.center_tolerance * 480, 30,
+                             "toleransi tengah terlalu lebar dalam piksel")
+
+    def test_target_within_tolerance_far_away_moves_forward(self):
+        control = load_config(CONFIG_PATH).control
+        jauh = control.distance_target_height_px * 0.5
+        dx = control.center_tolerance * 0.8
+        controller = TargetController(control)
+        controller.lock(240 + dx * 480 - 40, 20, 80, jauh)
+        controller.last_seen_at = 1000.0
+        cmd, _ = controller.command(
+            [Detection(240 + dx * 480 - 40, 20, 80, jauh, 0.9)], 480,
+            now=1000.0)
+        self.assertGreater(cmd.left, 0)
+        self.assertGreater(cmd.right, 0, "di dalam toleransi harus MAJU, bukan belok")
+
+    def test_target_just_outside_tolerance_still_turns(self):
+        control = load_config(CONFIG_PATH).control
+        h = control.distance_target_height_px
+        dx = control.center_tolerance + 0.02
+        controller = TargetController(control)
+        controller.lock(240 + dx * 480 - 40, 20, 80, h)
+        controller.last_seen_at = 1000.0
+        keluar = None
+        for i in range(30):
+            cmd, _ = controller.command(
+                [Detection(240 + dx * 480 - 40, 20, 80, h, 0.9)], 480,
+                now=1000.0 + i * control.control_period_s)
+            if cmd.left or cmd.right:
+                keluar = cmd
+                break
+        self.assertIsNotNone(keluar, "target di luar toleransi harus dikoreksi")
+        self.assertLess(keluar.left * keluar.right, 0,
+                        "koreksi tengah memakai poros: kedua roda berlawanan")
 
 
 

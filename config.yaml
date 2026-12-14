@@ -83,7 +83,7 @@ control:
   # sudut PWM yang benar-benar keluar.
   search_full_deg: 360.0
   control_period_s: 0.08
-  center_tolerance: 0.10
+  center_tolerance: 0.06
   # Jarak dinilai dari TINGGI bounding box target di frame kerja
   # (process_height = 360 px), bukan di input model 320.
   # Berhenti bila tinggi kotak di 275..325 px (300 ± 25) = orang cukup dekat

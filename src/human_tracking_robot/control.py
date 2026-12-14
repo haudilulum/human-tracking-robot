@@ -185,6 +185,9 @@ class TargetController:
         # segar. Penanda yang benar adalah kotak itu sendiri.
         self._last_fire_box: Optional[tuple] = None
         self._last_fire_at: float = -1e9
+        # Kapan pulsa yang sedang berjalan harus berhenti (dipendekkan
+        # sebanding galat). Dihitung sekali saat pulsa dimulai.
+        self._pulse_stop_at: float = 0.0
         # Acuan belajar gain per pulsa: dx sebelum pulsa dan sudut yang
         # diperkirakan keluar oleh pulsa itu.
         self._gain_dx0: Optional[float] = None
@@ -454,11 +457,19 @@ class TargetController:
         # ditetapkan ulang. Versi lama justru menghitung ulang anggaran dan
         # MELANJUTKAN putaran, sehingga target terdorong keluar frame lalu
         # hilang - keluhan "objek terlewat saat belok".
-        # Acuan TIDAK direset di sini: kalau target memang menjauh, koreksi
-        # berikutnya sesudah jeda yang menetapkannya.
+        # Acuan HARUS dipindahkan ke posisi sekarang. Versi lama membiarkan
+        # _lock_dx0 tetap, dan itu membekukan koreksi SELAMANYA begitu target
+        # bergeser lebih jauh dari posisi saat koreksi dimulai: syarat
+        # |dx| > |_lock_dx0| jadi benar di setiap tick, return 0 berulang,
+        # dan satu-satunya jalan keluar adalah mengunci ulang target. Gejala
+        # lapangan persis itu - "kadang harus klik target lagi baru mau
+        # belok". Terjadi saat orang berjalan ke tepi frame, bukan saat diam.
         if abs(dx) > abs(self._lock_dx0) + 1e-9:
             self._pulse_acc = 0.0
             self._settle_until = now + control.turn_settle_s
+            self._lock_dx0 = dx
+            self._lock_need_deg = abs(dx) * control.fov_deg
+            self._burst_deg = 0.0
             return 0, 0.0
 
         if self._lock_need_deg is None:
@@ -916,30 +927,32 @@ class TargetController:
                 # 0,08 s.
                 #
                 # Yang benar: PULSA DIPENDEKKAN SEBANDING GALAT. Satu pulsa
-                # penuh menyapu ~0,36-0,45 dx sedangkan toleransi tengah
-                # hanya 0,10, jadi galat kecil pun dikoreksi berlebihan dan
-                # robot berosilasi (dx0 0,12: 19 pulsa bolak-balik). Dengan
-                # pemendekan: dx0 0,12 -> 2 pulsa lalu menetap.
-                # Tidak pernah di bawah satu periode kendali - PWM yang
-                # terlalu singkat hanya membuat motor berkedut.
-                satu_pulsa_dx = (2.0 * self._pulse_pwm * control.deg_per_pwm
-                                 * control.turn_pulse_s / control.fov_deg)
-                fraksi = 1.0
-                if satu_pulsa_dx > 1e-9:
-                    fraksi = min(1.0, abs(dx) / satu_pulsa_dx)
-                # JANGAN memendekkan _pulse_until: itu membuat latch berakhir
-                # lebih cepat dan pulsa BARU boleh ditembak pada kotak yang
-                # sama sebelum deteksi berikutnya - gerbangnya bocor dan
-                # robot berputar terus menyeberang (terukur dx -4,05).
-                # Yang dipendekkan cukup PWM yang keluar, sementara latch dan
-                # gerbang tetap utuh.
-                if fraksi < 1.0:
-                    magnitude = max(
-                        control.turn_min_pwm,
-                        int(round(self._pulse_pwm * fraksi)))
+                # penuh menyapu ~0,36-0,45 dx, jadi galat kecil pun dikoreksi
+                # berlebihan dan robot berosilasi. Pemendekan dilakukan pada
+                # DURASI (lihat _pulse_stop_at), bukan amplitudo.
+                # Berhenti lebih awal bila pulsa ini akan menyapu lebih
+                # banyak dari sisa galat. _pulse_stop_at dihitung SEKALI saat
+                # pulsa dimulai - kalau diperbarui tiap tick (now + durasi),
+                # pulsa tidak pernah berakhir dan robot berputar liar
+                # (terukur dx +5,16 dalam 20 detik).
+                if now >= self._pulse_stop_at:
+                    magnitude = 0
                 else:
-                    magnitude = self._pulse_pwm
+                    magnitude = max(control.turn_min_pwm,
+                                    int(self._pulse_pwm))
             elif magnitude:
+                # Waktu berhenti pulsa: durasi penuh dipendekkan sebanding
+                # galat. Amplitudo TIDAK diturunkan - sejak diukur bahwa motor
+                # baru bergerak di PWM 80, pulsa di bawah itu hanya berdengung
+                # dan galat kecil tidak pernah terkoreksi.
+                satu_pulsa_dx = (2.0 * magnitude * control.deg_per_pwm
+                                 * control.turn_pulse_s / control.fov_deg)
+                fraksi_awal = 1.0
+                if satu_pulsa_dx > 1e-9:
+                    fraksi_awal = min(1.0, max(0.0, abs(dx) / satu_pulsa_dx))
+                self._pulse_stop_at = now + max(
+                    control.control_period_s,
+                    control.turn_pulse_s * fraksi_awal)
                 # Panjang pulsa mengikuti laju putar yang TERUKUR, bukan yang
                 # ditebak. Dengan deg_per_pwm meleset 5x, pulsa 0,16 s hanya
                 # menyapu ~1 derajat: 26 pulsa untuk kebutuhan 26,5 dan 20

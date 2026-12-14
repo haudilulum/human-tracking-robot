@@ -38,7 +38,7 @@ class DetectionConfig:
 class ControlConfig:
     target_timeout_s: float = 1.5
     control_period_s: float = 0.08
-    center_tolerance: float = 0.10
+    center_tolerance: float = 0.06
     distance_target_height_px: int = 300
     distance_tolerance_px: int = 25
     forward_pwm: int = 120

@@ -176,7 +176,7 @@ class ControlConfig:
     # Sapuan pencarian berhenti tepat setelah satu putaran penuh, dihitung
     # dari sudut PWM yang benar-benar keluar. Timer buta berhenti di ~320
     # derajat karena cap burst_s + jeda tidak pernah menyapu 360.
-    search_full_deg: float = 360.0
+    search_full_deg: float = 450.0
     search_timeout_s: float = 90.0
     # Mencari target yang hilang tidak boleh berputar terus-menerus: kamera
     # bergerak => gambar blur => model tidak menemukan apa pun, jadi robot

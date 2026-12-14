@@ -71,22 +71,17 @@ control:
   # pertama selesai diproses, jadi target baru terlihat sementara robot
   # sudah melewatinya. 3,5 s = ~2x waktu inferensi.
   search_settle_s: 3.50
-  # Sapuan penuh 360 derajat pada duty 30% butuh ~20 detik, bukan 8.
-  # Sapuan 9 derajat per 1,2 detik jeda = ~7 derajat/detik; 360 derajat
-  # butuh ~52 detik. Timeout harus memberi ruang satu putaran penuh.
-  # Safety net saja. Sapuan berhenti karena sudut (search_full_deg), bukan
-  # timer. 55 s terlalu pendek: 12 siklus x (0,25 putar + 3,5 diam) = 45 s,
-  # jadi timer lama memotong tepat sebelum 360 - dilaporkan berhenti di
-  # 300-320 derajat.
   # Jaring pengaman saja; sapuan berhenti karena sudut (search_full_deg).
   # Dinaikkan 120 -> 200 karena sejak sapuan memakai gain hasil belajar,
   # laju nyata yang jauh lebih lambat butuh ~145 s untuk satu putaran -
   # dengan 120 s robot menyerah di ~343 derajat dan target di sisi lain
   # tidak pernah terlihat.
   search_timeout_s: 200.0
-  # Sapuan pencarian berhenti tepat setelah satu putaran penuh, dihitung dari
-  # sudut PWM yang benar-benar keluar.
-  search_full_deg: 360.0
+  # Sapuan berhenti setelah sudut ini, dihitung dari PWM yang benar-benar
+  # keluar. 450 = satu putaran lebih 90 derajat: kelebihan itu menutup celah
+  # di sisi awal sapuan (target yang tepat berada di tepi frame saat lock
+  # bisa terlewat kalau berhenti pas 360). Terukur 44,1 s, 13 burst.
+  search_full_deg: 450.0
   control_period_s: 0.08
   center_tolerance: 0.06
   # Jarak dinilai dari TINGGI bounding box target di frame kerja

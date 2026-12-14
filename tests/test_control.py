@@ -1145,7 +1145,7 @@ class SearchSweepTest(unittest.TestCase):
     def test_nominal_gain_sweeps_about_one_circle(self):
         _, fisik = self._sapu(1.0)
         self.assertGreaterEqual(fisik, 300.0)
-        self.assertLessEqual(fisik, 440.0)
+        self.assertLessEqual(fisik, 540.0)
 
     def test_timeout_is_only_a_safety_net(self):
         control = load_config(CONFIG_PATH).control

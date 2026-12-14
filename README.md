@@ -361,8 +361,25 @@ Skrip menjalankan `git pull --ff-only` di laptop, `rsync` ke Pi, lalu mencetak
 setelan efektif dari Pi sebagai bukti file sudah sampai:
 
 ```
-model=/home/pi/human-tracking-robot/models/yolov8n-320.onnx input=320 timeout=1.5
+model=/home/pi/human-tracking-robot/models/yolov8n-320.onnx input=320 timeout=2.5
 ```
+
+## Mengambil hasil pengujian dari Pi (`scripts/ambil_hasil_pi.sh`)
+
+Arah sebaliknya, khusus data. `deploy_pi.sh` sengaja tidak menyentuh `data/`
+supaya rekaman di Pi tidak tertimpa; skrip ini yang menariknya ke laptop.
+
+```bash
+# di laptop, dari folder repo -> ./hasil-pi
+scripts/ambil_hasil_pi.sh
+PI=pi@10.40.47.20 scripts/ambil_hasil_pi.sh
+scripts/ambil_hasil_pi.sh --semua     # ikut data/frame dan data/video (bisa besar)
+```
+
+Yang diambil: `data/eval`, `data/respons`, `data/trial`, `data/label`. Tidak
+memakai `--delete`, jadi berkas di laptop hanya ditambah atau ditimpa dan
+tidak ada yang berubah di Pi. Ini yang memasok Tabel 4.2 sampai 4.6 dan
+Gambar 4.2 di laporan.
 
 Yang **tidak** dikirim maupun dihapus: `.git`, `.venv`, `config.local.yaml`,
 `*.csv`, `*.log`. Model ONNX di `models/` **ikut** tersalin (sekali ~13 MB,

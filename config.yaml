@@ -86,11 +86,11 @@ control:
   center_tolerance: 0.06
   # Jarak dinilai dari TINGGI bounding box target di frame kerja
   # (process_height = 360 px), bukan di input model 320.
-  # Berhenti bila tinggi kotak di 275..325 px (300 ± 25) = orang cukup dekat
-  # tapi kepala+kaki masih masuk frame. Kotak > 325 px -> mundur, < 275 -> maju.
+  # Berhenti bila tinggi kotak di 270..330 px (300 +- 30) = orang cukup dekat
+  # tapi kepala+kaki masih masuk frame. Kotak > 330 px -> mundur, < 270 -> maju.
   # target + toleransi wajib < process_height, kalau tidak robot tak bisa mundur.
   distance_target_height_px: 300
-  distance_tolerance_px: 25
+  distance_tolerance_px: 30
   # PWM terendah yang menggerakkan robot maju/mundur (stall). Dulu dipakai
   # sebagai LANTAI sehingga galat 5 px memerintah 105 PWM: robot menembus
   # pita berhenti lalu mundur menembusnya lagi, maju-mundur tanpa henti.

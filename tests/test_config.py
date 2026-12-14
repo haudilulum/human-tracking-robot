@@ -78,7 +78,7 @@ class DistanceBandTest(unittest.TestCase):
     def test_repo_setting_is_closest_reasonable(self):
         control = load_config(CONFIG_PATH, overlay=False).control
         self.assertEqual(control.distance_target_height_px, 300)
-        self.assertEqual(control.distance_tolerance_px, 25)
+        self.assertEqual(control.distance_tolerance_px, 30)
 
     def test_band_reaching_frame_height_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -40,7 +40,7 @@ class ControlConfig:
     control_period_s: float = 0.08
     center_tolerance: float = 0.06
     distance_target_height_px: int = 300
-    distance_tolerance_px: int = 25
+    distance_tolerance_px: int = 30
     forward_pwm: int = 120
     reverse_pwm: int = 90
     # PWM belok minimum agar motor bergerak; besarnya sudut diatur

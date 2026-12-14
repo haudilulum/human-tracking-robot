@@ -65,7 +65,7 @@ class BoxActionTest(unittest.TestCase):
         from human_tracking_robot.config import load_config
         from pathlib import Path
         self.control = load_config(Path(__file__).resolve().parents[1] / "config.yaml").control
-        # config repo: target 300 px, toleransi 25 -> berhenti 275..325 px
+        # config repo: target 300 px, toleransi 30 -> berhenti 270..330 px
         self.W = 480.0
         self.CX = self.W / 2
 
@@ -75,15 +75,15 @@ class BoxActionTest(unittest.TestCase):
 
     def test_band_matches_config(self):
         from human_tracking_robot.control import distance_band
-        self.assertEqual(distance_band(self.control), (275, 325))
+        self.assertEqual(distance_band(self.control), (270, 330))
 
     def test_decisions_by_height(self):
         self.assertEqual(self.action(220), "MAJU")
-        self.assertEqual(self.action(274), "MAJU")
-        self.assertEqual(self.action(275), "BERHENTI")
+        self.assertEqual(self.action(269), "MAJU")
+        self.assertEqual(self.action(270), "BERHENTI")
         self.assertEqual(self.action(300), "BERHENTI")
-        self.assertEqual(self.action(325), "BERHENTI")
-        self.assertEqual(self.action(340), "MUNDUR")
+        self.assertEqual(self.action(330), "BERHENTI")
+        self.assertEqual(self.action(345), "MUNDUR")
 
     def test_off_center_turns_first(self):
         self.assertEqual(self.action(300, cx=self.CX + 0.3 * self.W), "BELOK")

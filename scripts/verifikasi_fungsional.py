@@ -216,7 +216,12 @@ def cek_a5(config, mock: bool) -> None:
     guard.start()
     try:
         time.sleep(3.0)
-        nearest = guard.poll()
+        # Baca hasil thread guard, jangan poll() lagi dari thread ini: dua
+        # pembaca pada pin yang sama membuat gema bertabrakan dan jarak
+        # terbaca None walau halangan benar-benar ada.
+        jarak = guard.distances()
+        terbaca = [v for v in jarak.values() if v is not None]
+        nearest = min(terbaca) if terbaca else None
         keluaran = guard.apply(Command(120, 120))
         ok = (nearest is not None and nearest <= ama
               and keluaran.left == 0 and keluaran.right == 0)

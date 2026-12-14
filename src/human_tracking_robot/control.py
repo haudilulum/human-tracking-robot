@@ -185,6 +185,9 @@ class TargetController:
         # segar. Penanda yang benar adalah kotak itu sendiri.
         self._last_fire_box: Optional[tuple] = None
         self._last_fire_at: float = -1e9
+        # Aksi terakhir (BELOK/MAJU/MUNDUR/BERHENTI): dipakai mendeteksi
+        # transisi supaya pulsa belok pertama tidak perlu menabung duty dulu.
+        self._last_action: str = ""
         # Kapan pulsa yang sedang berjalan harus berhenti (dipendekkan
         # sebanding galat). Dihitung sekali saat pulsa dimulai.
         self._pulse_stop_at: float = 0.0
@@ -824,10 +827,14 @@ class TargetController:
 
         # Aksi dihitung lewat box_action supaya label overlay dan perintah
         # motor tidak bisa berbeda; cabang di bawah hanya menghitung besarnya.
+        # Simpan aksi sebelumnya SEBELUM ditimpa: transisi ke belok dipakai
+        # untuk memicu pulsa pertama tanpa menabung duty.
+        aksi_sebelumnya = self._last_action
         action = box_action(self.last_height if self.last_height is not None
                             else control.distance_target_height_px,
                             target_cx, frame_width, control,
                             self._distance_settled)
+        self._last_action = action
 
         if action == "BELOK":
             direction = -1.0 if dx < 0 else 1.0
@@ -893,6 +900,13 @@ class TargetController:
             # Membalik urutan (membatasi magnitude mentah lalu memulsanya)
             # membuat pulsa lantai bisa keluar melebihi sisa anggaran, karena
             # _pulsed mengembalikan turn_pwm penuh tanpa tahu sisa sudutnya.
+            # Transisi MAJU -> BELOK harus langsung mengoreksi. Akumulator
+            # duty dulu harus "menabung" beberapa periode sebelum pulsa
+            # pertama keluar (terukur 0,48 s diam setelah target bergeser ke
+            # tepi). Saat arah aksi BARU berubah ke belok, tabungan diisi
+            # penuh supaya pulsa pertama keluar seketika.
+            if aksi_sebelumnya != "BELOK":
+                self._pulse_acc = 1.0
             magnitude = self._pulsed(float(desired), control)
             # SATU pulsa per kotak deteksi. Deteksi di Pi datang tiap
             # 1,6-1,7 s sedangkan periode kendali 0,08 s: tanpa gerbang ini

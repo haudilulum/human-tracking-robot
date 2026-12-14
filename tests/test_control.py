@@ -1110,6 +1110,46 @@ class CenterToleranceTest(unittest.TestCase):
                         "koreksi tengah memakai poros: kedua roda berlawanan")
 
 
+class MajuKeBelokTest(unittest.TestCase):
+    """Transisi MAJU -> BELOK harus langsung mengoreksi, tanpa jeda diam.
+
+    Keluhan lapangan: setelah maju, saat target bergeser ke tepi robot diam
+    dulu ~0,5 s baru berbelok. Sebabnya akumulator duty pulsa harus menabung
+    beberapa periode (PWM yang diminta ada di bawah lantai gerak) dan pada
+    tick transisi penanda aksi sudah tertimpa sehingga pulsa pertama tidak
+    pernah dipicu seketika.
+    """
+
+    def _siap(self):
+        control = load_config(CONFIG_PATH).control
+        controller = TargetController(control)
+        h = control.distance_target_height_px * 0.6
+        controller.lock(240 - 40, 20, 80, h)
+        controller.last_seen_at = 1000.0
+        return control, controller, h
+
+    def test_turn_starts_without_waiting_for_duty_buildup(self):
+        control, controller, h = self._siap()
+        # Beberapa tick maju dulu.
+        for i in range(5):
+            det = Detection(240 - 40, 20, 80, h, 0.9)
+            controller.command([det], 480, now=1000.0 + i * control.control_period_s)
+        # Target bergeser ke tepi kanan frame.
+        cx = 480 / 2 + 0.40 * 480
+        det = Detection(cx - 40, 20, 80, h, 0.9)
+        dasar = 1000.0 + 5 * control.control_period_s
+        for i in range(3):
+            cmd, _ = controller.command([det], 480,
+                                        now=dasar + i * control.control_period_s)
+            if cmd.left or cmd.right:
+                self.assertLess(cmd.left * cmd.right, 0,
+                                "harus poros, bukan maju")
+                self.assertLessEqual(i, 1,
+                                     "pulsa belok pertama tertunda %d periode" % i)
+                return
+        self.fail("robot tidak berbelok dalam 3 periode setelah target bergeser")
+
+
 
 if __name__ == "__main__":
     unittest.main()

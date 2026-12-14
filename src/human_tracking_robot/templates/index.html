@@ -97,9 +97,10 @@
         badge.textContent = "unlocked";
         badge.className = "badge off";
       }
-      if (state.detections.length) {
-        $("det-count").textContent = state.detections.length;
-      }
+      // Selalu perbarui, termasuk saat kosong. Versi lama hanya menulis
+      // kalau daftarnya tidak kosong, jadi angka terakhir tertinggal saat
+      // objek hilang - dashboard tetap menampilkan "1 deteksi" tanpa objek.
+      $("det-count").textContent = state.detections.length;
       const t = state.target;
       if (t && t.stop_band_px) {
         $("box-h").textContent = Math.round(t.h) + " px (berhenti " +

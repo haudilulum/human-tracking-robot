@@ -862,17 +862,16 @@ class TestDistanceFloor(unittest.TestCase):
         self.assertGreater(self.rerata_gerak(low - 120), 0)
 
     def test_tiny_error_moves_at_threshold_not_full_floor(self):
-        """Galat 5 px: PWM di ambang gerak, BUKAN forward_pwm penuh.
+        """Galat 5 px: PWM di ambang gerak, bukan kecepatan penuh.
 
-        Cacat aslinya forward_pwm dipakai sebagai lantai, jadi galat 5 px dan
-        galat 300 px sama-sama 105 PWM - robot menembus pita berhenti lalu
-        mundur menembusnya lagi. Sekarang PWM mengikuti galat dan hanya
-        dinaikkan sampai ambang gerak.
+        Cacat aslinya nilai PWM tetap dipakai sebagai lantai, jadi galat 5 px
+        dan galat 300 px sama-sama mentok. Sekarang PWM mengikuti galat dan
+        hanya dinaikkan sampai ambang gerak.
         """
         low = self.control.distance_target_height_px - self.control.distance_tolerance_px
         kecil = self.rerata_gerak(low - 5)
         self.assertGreater(kecil, 0)
-        self.assertLess(kecil, self.control.forward_pwm * 0.6,
+        self.assertLess(kecil, self.control.max_pwm * 0.5,
                         f"galat kecil memerintah {kecil:.0f}, terlalu besar")
 
     def test_too_close_moves_backward(self):

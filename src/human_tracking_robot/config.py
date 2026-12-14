@@ -41,8 +41,6 @@ class ControlConfig:
     center_tolerance: float = 0.06
     distance_target_height_px: int = 300
     distance_tolerance_px: int = 30
-    forward_pwm: int = 120
-    reverse_pwm: int = 90
     # PWM belok minimum agar motor bergerak; besarnya sudut diatur
     # proportional_turn. Nilai ini LANTAI, bukan tambahan tetap.
     # 60 (bukan 40): di bawah beban MX1508 + gearbox menyeret lantai dan
@@ -57,11 +55,6 @@ class ControlConfig:
     # dugaan (turn_gain < 1). Terlalu panjang = menyapu jauh melewati target
     # sebelum kamera sempat memperbarui posisi.
     turn_pulse_max_s: float = 0.45
-    # Busur (maju sambil belok) hanya dipakai bila target SUDAH dekat tengah.
-    # Di luar batas ini robot berputar di tempat dulu: target di pinggir frame
-    # paling mudah keluar bidang pandang, dan memusatkannya lebih penting
-    # daripada mendekat. 0,20 = 20% lebar frame dari titik tengah.
-    arc_max_dx: float = 0.20
     max_pwm: int = 180
     # Jarak jauh: bila tinggi kotak <= move_far_height_px (target 300, jadi
     # di bawah separuh), robot boleh memakai PWM sampai move_far_pwm dan
@@ -132,7 +125,6 @@ class ControlConfig:
     # (detik). Deteksi di Pi 1,6-1,7 s, jadi 2,0 = menunggu hampir sepanjang
     # satu selang deteksi. Naikkan bila kamera lebih lambat lagi.
     turn_wait_fresh_s: float = 2.0
-    turn_give_up_pulses: int = 3
     # Histeresis pita berhenti jarak (px tinggi kotak). Target harus keluar
     # pita sejauh ini sebelum robot bergerak lagi, kalau tidak robot berhenti-
     # maju-berhenti di sekitar batas pita karena noise tinggi kotak.
@@ -310,8 +302,6 @@ def load_config(path, overlay: bool = True) -> AppConfig:
     if control.max_pwm > 255:
         raise ValueError("max_pwm must be <= 255")
     for name, value in (
-        ("forward_pwm", control.forward_pwm),
-        ("reverse_pwm", control.reverse_pwm),
         ("turn_pwm", control.turn_pwm),
         ("search_pwm", control.search_pwm),
     ):

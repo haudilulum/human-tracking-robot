@@ -1032,33 +1032,13 @@ class TargetController:
             # sebelah yang mutar, robot tidak bergerak". Poros memberi gaya
             # putar dua kali lipat dan pusat putar tepat di tengah robot.
             besar = min(magnitude, control.max_pwm)
-            # Target JAUH: jangan berputar di tempat. Poros murni membuat
-            # robot berputar tanpa pernah mendekat, sehingga jarak tidak
-            # pernah berkurang dan robot "berhenti" walau target masih jauh -
-            # persis yang dilaporkan (147 px padahal target 300 px).
-            # Kalau jarak masih di luar pita, gabungkan belok dengan maju:
-            # roda LUAR lebih cepat, roda DALAM tetap maju. Hasilnya busur
-            # yang mendekat sekaligus memusatkan target.
-            # Busur hanya bila target SUDAH dekat tengah. Kalau target masih
-            # di pinggir, memusatkan target lebih penting daripada mendekat:
-            # maju sambil belok mendorong robot ke arah target yang belum
-            # pasti, dan target di pinggir frame paling mudah keluar bidang
-            # pandang. Keluhan lapangan: "target dipinggir lalu di lock, robot
-            # langsung maju bukan belok" - busur dipakai terlalu dini.
-            arc_ok = (abs(dx) <= control.arc_max_dx
-                      and distance_error < -control.distance_tolerance_px)
-            if action == "BELOK" and arc_ok:
-                # Roda dalam TIDAK boleh nol: roda yang menyeret lantai
-                # memakan seluruh gaya putar (pelajaran dari versi poros).
-                # Lantai maju = ambang gerak, jadi kedua roda menggelinding.
-                lambat = max(control.forward_pwm, control.turn_pwm)
-                cepat = min(lambat + besar, control.max_pwm)
-                if direction < 0:
-                    # Target di kiri: belok kiri sambil maju.
-                    left, right = lambat, cepat
-                else:
-                    left, right = cepat, lambat
-            elif direction < 0:
+            # Belok selalu POROS murni. Dulu ada cabang "busur" (roda luar
+            # lebih cepat, roda dalam tetap maju) yang syaratnya
+            # abs(dx) <= arc_max_dx; karena arc_max_dx 0,0 sedangkan cabang
+            # ini hanya jalan saat abs(dx) > center_tolerance, syarat itu
+            # mustahil terpenuhi dan cabangnya tidak pernah dieksekusi.
+            # Dihapus bersama field arc_max_dx, forward_pwm, reverse_pwm.
+            if direction < 0:
                 left, right = -besar, besar
             else:
                 left, right = besar, -besar

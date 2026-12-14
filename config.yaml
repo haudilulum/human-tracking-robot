@@ -93,10 +93,6 @@ control:
   distance_tolerance_px: 30
   # PWM terendah yang menggerakkan robot maju/mundur (stall). Dulu dipakai
   # sebagai LANTAI sehingga galat 5 px memerintah 105 PWM: robot menembus
-  # pita berhenti lalu mundur menembusnya lagi, maju-mundur tanpa henti.
-  # Sekarang hanya acuan ambang; besarnya PWM = galat x proportional_distance.
-  forward_pwm: 105
-  reverse_pwm: 90
   # Histeresis pita berhenti (px tinggi kotak). Setelah berhenti, target
   # harus keluar pita sejauh ini sebelum robot bergerak lagi.
   distance_hysteresis_px: 20.0
@@ -115,12 +111,6 @@ control:
   # PWM minimum yang benar-benar menggerakkan motor maju/mundur.
   move_min_pwm: 80    # maju baru menggelinding di 80 (diukur di lantai)
   turn_min_pwm: 80    # di bawah ini motor hanya berdengung (diukur: 80)
-  # 0,0 = busur dimatikan: selama target belum di tengah, robot POROS dulu.
-  # Dulu 0,20 (default), dan pada target jauh + dx kecil kedua roda justru
-  # sama-sama maju (105/105) sehingga robot terlihat "tidak mau belok" -
-  # sedangkan mode cari selalu poros murni, itu sebabnya berputar selalu bisa.
-  # Kembalikan ke 0,20 hanya bila mendekat-sambil-memusatkan diinginkan lagi.
-  arc_max_dx: 0.0
   # Selang deteksi (detik). Robot bergerak buta selama ini sebelum kamera
   # memberi posisi baru, jadi rem prediktif memperhitungkannya. Dari UI:
   # "Deteksi 0.60 fps (1520 ms)" -> 1.52. Naikkan bila inferensi lebih lambat.
@@ -177,7 +167,6 @@ control:
   # Pi 1,6-1,7 s; menembak memakai kotak basi membuat robot berputar melewati
   # target sebelum kamera sempat mengoreksi. Naikkan bila kamera lebih lambat.
   turn_wait_fresh_s: 2.0
-  turn_give_up_pulses: 3
   # Sudut yang disapu per burst saat mencari target hilang, derajat.
   # 9 derajat = ~1/6 frame; cukup menggeser pandangan tanpa blur total.
   # 9 derajat terlalu sedikit (duty 3%, sapuan penuh ~4 menit). 30 derajat per

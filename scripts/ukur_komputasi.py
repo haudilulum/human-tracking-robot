@@ -150,14 +150,22 @@ def main(argv=None) -> int:
 
     outdir = Path(args.out)
     outdir.mkdir(parents=True, exist_ok=True)
-    # 4.5 = perbandingan antar-ukuran (dipanggil dengan --imgsz),
-    # 4.6 = setelan aktif dari config.yaml (dipanggil tanpa --imgsz).
-    nama = "tabel_4_5.json" if args.imgsz is not None else "tabel_4_6.json"
-    path = outdir / nama
+    # Tabel 4.5 membandingkan ukuran masukan, jadi SEMUA hasil masuk ke satu
+    # berkas, dikunci per imgsz. Dulu berkasnya dipilih dari --imgsz, sehingga
+    # pemanggilan tanpa flag (setelan aktif 320) menulis ke tabel_4_6.json dan
+    # 640 ke tabel_4_5.json - dua ukuran yang seharusnya berdampingan malah
+    # terpisah dan tidak pernah bisa dibandingkan.
+    path = outdir / "tabel_4_5.json"
     lama = json.loads(path.read_text()) if path.exists() else {}
     lama[str(cfg.input_width)] = hasil
     path.write_text(json.dumps(lama, indent=2, ensure_ascii=False))
     print(f"\ntersimpan: {path}")
+    # Tabel 4.6 merangkum setelan aktif saja; hanya ditulis saat pengukuran
+    # memakai model yang tertulis di config.yaml (tanpa --imgsz).
+    if args.imgsz is None:
+        ringkas = outdir / "tabel_4_6.json"
+        ringkas.write_text(json.dumps(hasil, indent=2, ensure_ascii=False))
+        print(f"tersimpan: {ringkas}")
     return 0
 
 

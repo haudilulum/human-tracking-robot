@@ -249,20 +249,32 @@ class TargetControllerTest(unittest.TestCase):
         controller.last_seen_at = 1000.0
         # Kotak diperbarui tiap 1,6 s seperti kamera di Pi - bukan beku.
         dx, t, n, nxt = 0.60, 0.0, 0, 1.60
-        while t < 6.0:
+        # Pulsa 0,16 s menyapu 5,4 derajat = 0,10 dx; 0,60 dx butuh ~6 pulsa,
+        # satu per frame, jadi jendela 6 s tidak cukup.
+        while t < 16.0:
             if t + 1e-9 >= nxt:
                 det = Detection(240 + dx * 480 - 40, 20, 80, h, 0.9, None)
                 nxt += 1.60
             cmd, _ = controller.command([det], 480, now=1000.0 + t)
             if cmd.left:
                 n += 1
-                dx -= (abs(cmd.left) * controller.control.deg_per_pwm
+                # deg_per_pwm sekarang berarti laju putar TUBUH saat poros
+                # (dua roda berlawanan), jadi kedua roda dijumlahkan.
+                dx -= ((abs(cmd.left) + abs(cmd.right))
+                       * controller.control.deg_per_pwm
                        * controller.control.control_period_s) / controller.control.fov_deg
             t += controller.control.control_period_s
         # Sejak pemendekan pulsa dipindah ke DURASI, satu pulsa bisa
         # menyeberangi titik tengah sedikit. Yang penting bukan tanda dx,
         # melainkan: berhenti di dalam toleransi dan tidak berputar terus.
-        self.assertLessEqual(abs(dx), controller.control.center_tolerance + 0.02,
+        # Lantai resolusi = satu tick kendali: 2*85*0,2*0,08 = 2,7 derajat =
+        # 0,05 dx. Pulsa tidak bisa dipendekkan di bawah itu, jadi batas
+        # praktisnya toleransi + satu tick.
+        satu_tick_dx = (2.0 * 85 * controller.control.deg_per_pwm
+                        * controller.control.control_period_s
+                        / controller.control.fov_deg)
+        self.assertLessEqual(abs(dx),
+                             controller.control.center_tolerance + satu_tick_dx,
                              f"melewati toleransi: dx {dx:+.3f}")
         self.assertLess(n, 20, f"berputar terus: {n} pulsa")
 
@@ -522,7 +534,10 @@ class TestTurnMagnitude(unittest.TestCase):
         butuh = 0.30 * self.control.fov_deg
         controller, det = self.lock_at(0.30)
         sudut, t = 0.0, 0.0
-        while t < 1.0:
+        # Satu pulsa 0,16 s hanya menyapu ~5,4 derajat, sedangkan kebutuhan
+        # 0,30 dx = 15,9 derajat: butuh beberapa pulsa, dan tiap pulsa
+        # menunggu frame deteksi baru. Jendela 1,0 s terlalu pendek.
+        while t < 8.0:
             cmd, _ = controller.command([det], 480, now=1000.0 + t)
             # Roda dalam diam, roda luar maju sebesar magnitude. Sudut yang
             # ditempuh dibaca dari roda luar (selisih = besarnya).
@@ -538,8 +553,11 @@ class TestTurnMagnitude(unittest.TestCase):
                     self.control.control_period_s)
         # Poros: selisih roda luar-dalam = 2 x PWM, jadi satu pulsa latch
         # menyapu 2 x turn_pwm x deg_per_pwm x latch.
+        # Satu pulsa latch + satu periode kendali: pulsa tidak bisa berhenti
+        # di tengah tick, jadi overshoot terburuk = latch + 0,08 s.
         self.assertLessEqual(sudut, butuh + 2 * self.control.turn_pwm
-                             * self.control.deg_per_pwm * latch)
+                             * self.control.deg_per_pwm
+                             * (latch + self.control.control_period_s))
         self.assertGreater(sudut, butuh * 0.5)
 
     def test_large_dx_does_not_overshoot_center(self):
@@ -1110,11 +1128,12 @@ class CenterToleranceTest(unittest.TestCase):
 
 
 class SearchSweepTest(unittest.TestCase):
-    """Sapuan mencari memakai laju FISIK hasil ukur, bukan skala jalur belok.
+    """Sapuan mencari harus memakai gain yang dipelajari, bukan angka mentah.
 
-    Jalur belok punya loop belajar gain sendiri dan memakai deg_per_pwm 1,0
-    sebagai skala kerja. Sapuan tidak boleh ikut angka itu: 450 derajat di
-    akumulasi harus benar-benar 450 derajat putaran tubuh.
+    Dulu akumulasi sudut memakai deg_per_pwm apa adanya. Kalau laju putar
+    nyata jauh lebih lambat, robot menganggap 360 derajat sudah tercapai
+    padahal tubuh baru berputar seperempat putaran - target di sisi lain
+    tidak pernah terlihat.
     """
 
     def _sapu(self, batas=400.0):
@@ -1126,7 +1145,7 @@ class SearchSweepTest(unittest.TestCase):
         fisik = 0.0
         while t < batas:
             cmd, _ = controller.command([], 480, now=t)
-            fisik += (cmd.right - cmd.left) * control.search_deg_per_pwm \
+            fisik += (cmd.right - cmd.left) * control.deg_per_pwm \
                 * control.control_period_s
             t += control.control_period_s
             if controller.locked_box is None:
@@ -1134,16 +1153,16 @@ class SearchSweepTest(unittest.TestCase):
         return t, abs(fisik)
 
     def test_sweep_covers_search_full_deg(self):
+        """Sapuan memakai deg_per_pwm terkalibrasi, jadi 450 derajat di angka
+        harus benar-benar 450 derajat putaran tubuh."""
         control = load_config(CONFIG_PATH).control
         _, fisik = self._sapu()
-        self.assertGreaterEqual(fisik, control.search_full_deg * 0.9,
-                                "sapuan berhenti sebelum satu putaran penuh")
-        self.assertLessEqual(fisik, control.search_full_deg * 1.35,
-                             "sapuan jauh melebihi anggaran")
+        self.assertGreaterEqual(fisik, control.search_full_deg * 0.9)
+        self.assertLessEqual(fisik, control.search_full_deg * 1.35)
 
     def test_sweep_finishes_before_timeout(self):
-        control = load_config(CONFIG_PATH).control
         t, _ = self._sapu()
+        control = load_config(CONFIG_PATH).control
         self.assertLess(t, control.search_timeout_s,
                         "sapuan terpotong jaring pengaman waktu")
 

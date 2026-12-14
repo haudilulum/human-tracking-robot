@@ -35,6 +35,12 @@ detection:
   confidence: 0.35
   min_height_px: 50
   max_targets: 10
+  # Berapa siklus deteksi kosong yang masih ditoleransi sebelum kotak lama
+  # dilepas. Model 320 px sering meleset sesaat (orang menoleh/membungkuk,
+  # blur). Tanpa toleransi ini satu frame kosong langsung menghapus target,
+  # robot menganggapnya hilang, lalu memulai sapuan mencari 44 detik.
+  # 2 = satu kali meleset aman; tiga kosong berturut-turut baru dilepas.
+  dropout_cycles: 2
 control:
   # Harus lebih besar dari periode deteksi supaya motor tidak berhenti tiap
   # kali inferensi telat. Acuan: 1,5x waktu inferensi.
@@ -43,7 +49,10 @@ control:
   # Optical flow memperbarui kotak pada setiap frame kamera, jadi nilai ini
   # hanya menjadi pengaman ketika frame berhenti datang. Untuk model 320
   # (~1,03 s/frame) nilai 1,5 = 1,5x waktu inferensi.
-  target_timeout_s: 1.5
+  # Harus LEBIH LAMA dari selang deteksi nyata (terukur 1,52-1,70 s) + jitter.
+  # Dengan 1,5 target sempat dinyatakan hilang tepat sebelum deteksi
+  # berikutnya datang.
+  target_timeout_s: 2.5
   # Mencari ulang target yang hilang lewat timeout: berputar di tempat
   # dengan search_pwm ke sisi terakhir target terlihat. Gerbang penampilan
   # menolak orang lain; lewat search_timeout_s robot menyerah & lepas lock.
@@ -144,8 +153,9 @@ control:
   # -0,031, dan dx 0,30/0,60 hasilnya sama. Jangan naik ke 0,25: dx akhir
   # -0,487 (menyeberang jauh). Jangan turun di bawah 0,12: motor butuh durasi
   # cukup untuk mengalahkan gesekan statis gearbox.
-  # Kembali 0,16 seperti keadaan yang terbukti benar di lantai. Nilai 0,32
-  # dan 0,20 sama-sama membuat target terkelewatan.
+  # 0,16: satu pulsa menyapu 2*85*0,2*0,16 = 5,4 derajat, jadi paling halus
+  # di lantai. Konsekuensinya galat besar butuh lebih banyak pulsa (satu
+  # pulsa per frame deteksi).
   turn_pulse_s: 0.16
   # Laju putar belok, derajat per detik. Batas SEBENARNYA: PWM dihitung dari
   # sini, jadi deg_per_pwm yang salah kalibrasi tidak lagi membuat robot
@@ -201,14 +211,13 @@ control:
   # menjadi sudut yang ditempuh, supaya robot berhenti berbelok tepat saat
   # sudut yang dibutuhkan tercapai - bukan terus berbelok sampai deteksi
   # berikutnya tiba (~1 s).
-  # Skala kerja jalur BELOK, bukan laju fisik. Jalur belok punya loop belajar
-  # gain yang menyesuaikan sendiri; 1,0 adalah angka yang terbukti benar di
-  # lantai (mengubahnya ke 0,2 membuat target terkelewatan).
-  deg_per_pwm: 1.0
-  # Laju putar FISIK hasil ukur (PWM 100 selama 2 s = 20 derajat pada satu
-  # roda; poros dua roda berlawanan -> 0,2). Dipakai HANYA oleh sapuan mencari
-  # supaya 450 derajat di angka benar-benar 450 derajat putaran tubuh.
-  search_deg_per_pwm: 0.2
+  # HASIL UKUR DI LANTAI: PWM 100 selama 2 detik menempuh 20 derajat pada
+  # SATU roda (roda lain menyeret lantai) -> 0,1 derajat per PWM-detik.
+  # Saat berbelok robot memakai POROS: dua roda berlawanan arah, jadi putaran
+  # tubuh = 2x kontribusi satu roda -> 0,2.
+  # Nilai lama 1,0 adalah TEBAKAN (5x terlalu optimistis): semua anggaran
+  # sudut, keputusan berhenti, dan pemendekan pulsa membesar 5x lipat.
+  deg_per_pwm: 0.2
   # Data deteksi lebih tua dari ini diredam bertahap sampai nol pada
   # target_timeout_s. Dulu 0,6 s: perintah belok PWM penuh diulang ~0,6 s
   # lebih dulu (7 kali di 0,08 s) sebelum mulai meredam — sudut yang sudah
@@ -218,6 +227,11 @@ control:
   # lama. Naikkan supaya maju tegas; pita berhenti + histeresis yang menjaga
   # agar tidak menembus, bukan besaran PWM.
   proportional_distance: 1.10
+  # Batas gain belajar px per (PWM*detik). Kalau robot mentok sehingga tinggi
+  # kotak tidak berubah, satu pengukuran buruk bisa menjatuhkan gain -> rem
+  # prediktif mengizinkan kecepatan penuh padahal dekat pita.
+  px_gain_min: 0.05
+  px_gain_max: 5.0
   left_invert: false
   right_invert: false
   # Kemiripan histogram torso minimal saat mengunci ulang target.

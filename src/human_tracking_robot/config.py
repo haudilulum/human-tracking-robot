@@ -32,11 +32,19 @@ class DetectionConfig:
     # Batas thread OpenCV (dnn + operasi gambar). 0 = biarkan OpenCV memakai
     # semua core; 3 menyisakan satu core untuk capture/encode di Pi 3B+.
     threads: int = 0
+    # Berapa siklus deteksi kosong yang masih ditoleransi sebelum kotak lama
+    # dilepas. 2 = satu kali meleset tidak menghapus target; tiga kali
+    # berturut-turut baru dianggap benar-benar hilang.
+    dropout_cycles: int = 2
 
 
 @dataclass
 class ControlConfig:
-    target_timeout_s: float = 1.5
+    # Kotak dianggap basi setelah ini. HARUS lebih lama dari selang deteksi
+    # (terukur 1,52-1,70 s) + jitter: dengan 1,5 target dinyatakan hilang
+    # tepat sebelum deteksi berikutnya datang, jadi robot sempat memulai
+    # sapuan mencari padahal orangnya masih di depan kamera.
+    target_timeout_s: float = 2.5
     control_period_s: float = 0.08
     center_tolerance: float = 0.06
     distance_target_height_px: int = 300
@@ -64,6 +72,13 @@ class ControlConfig:
     move_far_height_px: int = 120
     proportional_turn: float = 110.0
     proportional_distance: float = 1.10
+    # Batas gain px per (PWM*detik) hasil belajar. Tanpa batas, satu pengukuran
+    # buruk (robot mentok sehingga tinggi kotak tidak berubah) bisa membuat
+    # gain anjlok -> rem prediktif mengizinkan kecepatan penuh padahal sudah
+    # dekat pita -> robot menembus pita. Batas atas menjaga sebaliknya:
+    # gain membengkak -> robot merayap tak berujung.
+    px_gain_min: float = 0.05
+    px_gain_max: float = 5.0
     left_invert: bool = False
     right_invert: bool = False
     # Batas PWM khusus belok, terpisah dari max_pwm (yang dipakai maju/mundur).
@@ -79,15 +94,7 @@ class ControlConfig:
     # berbelok sampai deteksi berikutnya tiba.
     # Hasil ukur lantai: PWM 100 selama 2 s menempuh 20 derajat pada satu roda
     # -> 0,1. Berbelok memakai poros (dua roda berlawanan) -> 0,2.
-    # Skala kerja jalur BELOK. Bukan laju fisik: jalur belok punya loop
-    # belajar gain yang menyesuaikan sendiri terhadap laju nyata, dan 1,0
-    # adalah angka yang terbukti stabil di lantai. Jangan diubah tanpa
-    # mengukur ulang perilaku belok.
-    deg_per_pwm: float = 1.0
-    # Laju putar FISIK hasil ukur lantai, dipakai HANYA oleh sapuan mencari:
-    # PWM 100 selama 2 s = 20 derajat pada satu roda; poros memakai dua roda
-    # berlawanan -> 0,2 derajat per PWM-detik.
-    search_deg_per_pwm: float = 0.2
+    deg_per_pwm: float = 0.2
     # Belok dilakukan dalam burst pendek, lalu robot WAJIB diam selama
     # turn_settle_s supaya kamera dan pelacakan optik sempat memperbarui posisi
     # target. Tanpa jeda ini sudut yang benar-benar ditempuh tidak pernah

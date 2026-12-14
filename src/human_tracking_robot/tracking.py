@@ -156,6 +156,11 @@ class BoxFlowTracker:
         ]
         return list(self._boxes)
 
+    def has_boxes(self) -> bool:
+        """Ada kotak yang sedang dilacak? Dipakai menahan kotak saat deteksi
+        meleset satu-dua siklus."""
+        return bool(self._boxes)
+
     def update(self, frame: np.ndarray) -> List[Detection]:
         """Geser kotak mengikuti flow; kembalikan kotak terbaru."""
         if not self._boxes:

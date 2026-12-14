@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -108,18 +109,43 @@ def cek_a2(config, mock: bool) -> None:
 
 
 # A3 -----------------------------------------------------------------------
-def cek_a3(config) -> None:
-    sensors = [SensorPalsu(50.0), SensorPalsu(48.0), SensorPalsu(52.0)]
-    guard = DistanceGuard(sensors, stop_distance_cm=25,
-                          stop_distances_cm=config.sensors.stop_distances_cm,
-                          labels=config.sensors.labels,
-                          hold_s=config.sensors.hold_s,
-                          inter_read_s=0.0)
-    nearest = guard.poll()
-    d = guard.distances()
-    ok = nearest == 48.0 and len(d) == 3 and all(v is not None for v in d.values())
-    catat("Pembacaan tiga sensor ultrasonik", "pengamatan nilai jarak pada dasbor",
-          ok, f"nearest={nearest} cm, {d}")
+def cek_a3(config, mock: bool) -> None:
+    if mock:
+        sensors = [SensorPalsu(50.0), SensorPalsu(48.0), SensorPalsu(52.0)]
+        guard = DistanceGuard(sensors, stop_distance_cm=25,
+                              stop_distances_cm=config.sensors.stop_distances_cm,
+                              labels=config.sensors.labels,
+                              hold_s=config.sensors.hold_s,
+                              inter_read_s=0.0)
+        nearest = guard.poll()
+        d = guard.distances()
+        ok = nearest == 48.0 and len(d) == 3 and all(v is not None for v in d.values())
+        catat("Pembacaan tiga sensor ultrasonik", "pengamatan nilai jarak pada dasbor",
+              ok, f"nearest={nearest} cm, {d} (sensor tiruan)")
+        return
+
+    # Sensor sungguhan: tiga HC-SR04 di pin config. Ini yang masuk Tabel 4.2,
+    # karena angka tiruan tidak membuktikan apa pun tentang perangkat.
+    from human_tracking_robot.safety import build_guard
+    try:
+        guard = build_guard(config)
+    except Exception as exc:  # noqa: BLE001
+        catat("Pembacaan tiga sensor ultrasonik", "pengamatan nilai jarak pada dasbor",
+              False, f"GPIO sensor gagal dibuka: {exc}")
+        return
+    if guard is None:
+        catat("Pembacaan tiga sensor ultrasonik", "pengamatan nilai jarak pada dasbor",
+              False, "sensors.enabled=false pada config.yaml")
+        return
+    guard.start()
+    try:
+        nearest = guard.poll()
+        d = guard.distances()
+        ok = nearest is not None and len(d) == 3 and all(v is not None for v in d.values())
+        catat("Pembacaan tiga sensor ultrasonik", "pengamatan nilai jarak pada dasbor",
+              ok, f"nearest={nearest} cm, {d}")
+    finally:
+        guard.close()
 
 
 # A4 -----------------------------------------------------------------------
@@ -150,16 +176,44 @@ def cek_a4(config, host: str | None) -> None:
 
 
 # A5 -----------------------------------------------------------------------
-def cek_a5(config) -> None:
-    dekat = [SensorPalsu(10.0), SensorPalsu(10.0), SensorPalsu(10.0)]
-    guard = DistanceGuard(dekat, stop_distance_cm=25,
-                          stop_distances_cm=config.sensors.stop_distances_cm,
-                          hold_s=config.sensors.hold_s, inter_read_s=0.0)
-    guard.poll()
-    keluaran = guard.apply(Command(120, 120))
-    ok = keluaran.left == 0 and keluaran.right == 0
-    catat("Penghentian saat halangan terdeteksi", "penghalang diletakkan di depan sensor",
-          ok, f"perintah 120/120 -> {keluaran.left}/{keluaran.right}")
+def cek_a5(config, mock: bool) -> None:
+    if mock:
+        dekat = [SensorPalsu(10.0), SensorPalsu(10.0), SensorPalsu(10.0)]
+        guard = DistanceGuard(dekat, stop_distance_cm=25,
+                              stop_distances_cm=config.sensors.stop_distances_cm,
+                              hold_s=config.sensors.hold_s, inter_read_s=0.0)
+        guard.poll()
+        keluaran = guard.apply(Command(120, 120))
+        ok = keluaran.left == 0 and keluaran.right == 0
+        catat("Penghentian saat halangan terdeteksi", "penghalang diletakkan di depan sensor",
+              ok, f"perintah 120/120 -> {keluaran.left}/{keluaran.right} (sensor tiruan)")
+        return
+
+    from human_tracking_robot.safety import build_guard
+    try:
+        guard = build_guard(config)
+    except Exception as exc:  # noqa: BLE001
+        catat("Penghentian saat halangan terdeteksi", "penghalang diletakkan di depan sensor",
+              False, f"GPIO sensor gagal dibuka: {exc}")
+        return
+    if guard is None:
+        catat("Penghentian saat halangan terdeteksi", "penghalang diletakkan di depan sensor",
+              False, "sensors.enabled=false pada config.yaml")
+        return
+    ama = config.sensors.stop_distance_cm
+    print(f"   -> letakkan halangan pada {ama - 5:.0f} cm di depan sensor TENGAH, 3 detik...",
+          flush=True)
+    guard.start()
+    try:
+        time.sleep(3.0)
+        nearest = guard.poll()
+        keluaran = guard.apply(Command(120, 120))
+        ok = (nearest is not None and nearest <= ama
+              and keluaran.left == 0 and keluaran.right == 0)
+        catat("Penghentian saat halangan terdeteksi", "penghalang diletakkan di depan sensor",
+              ok, f"jarak {nearest} cm -> 120/120 menjadi {keluaran.left}/{keluaran.right}")
+    finally:
+        guard.close()
 
 
 def main(argv=None) -> int:
@@ -173,9 +227,9 @@ def main(argv=None) -> int:
     print(f"{'Hasil':<6}{'Aspek':<38}Detail")
     cek_a1(config)
     cek_a2(config, args.mock)
-    cek_a3(config)
+    cek_a3(config, args.mock)
     cek_a4(config, args.host)
-    cek_a5(config)
+    cek_a5(config, args.mock)
 
     outdir = Path(args.out)
     outdir.mkdir(parents=True, exist_ok=True)

@@ -899,63 +899,81 @@ saja dan ekspornya sudah berupa `.txt`.
 
 ## Pengambilan data evaluasi (Tabel 4.2 sampai 4.6)
 
-Empat skrip lanjutan. Semua menulis hasilnya ke `data/eval/` atau
-`data/trial/` dalam bentuk JSON/CSV siap salin ke laporan.
+Lima skrip, satu urutan. Semua menulis ke `data/eval/`, `data/respons/`, atau
+`data/trial/` dalam bentuk JSON/CSV yang tinggal dipasang ke laporan.
+
+Kamera dan GPIO dipakai eksklusif, jadi layanan dimatikan dulu dan dinyalakan
+lagi di akhir:
 
 ```bash
-# Tabel 4.2 - verifikasi fungsional 5 aspek (target, GPIO, sensor, dasbor, halangan)
+cd ~/human-tracking-robot
 sudo systemctl stop human-tracking-robot
+
+# --- Tabel 4.2: lima aspek fungsional -------------------------------------
 PYTHONPATH=src .venv/bin/python scripts/verifikasi_fungsional.py
-#    LULUS/GAGAL per aspek -> data/eval/tabel_4_2.json
-#    A2 memakai pin sungguhan, jadi layanan HARUS berhenti dulu: kalau tidak,
-#    lgpio menjawab "GPIO busy". Tanpa --host, A4 diuji lewat Flask test client.
-#    --mock: tanpa GPIO sama sekali (bentuk keluaran, bukan data laporan).
+#    A1 pemilihan/kunci target, A2 terjemahan perintah ke GPIO (pin dibaca
+#    balik lewat gpio_read), A3 pembacaan tiga sensor ULTRASONIK SUNGGUHAN,
+#    A4 dasbor, A5 penghentian saat halangan.
+#    A5 meminta Anda meletakkan halangan di depan sensor tengah selama 3 detik;
+#    tanpa halangan hasilnya GAGAL.
+#    --mock: sensor tiruan, hanya untuk memeriksa bentuk keluaran - ditandai
+#    "(sensor tiruan)" dan bukan data laporan.
+#    -> data/eval/tabel_4_2.json
 
-# Tabel 4.3 - precision, recall, F1, latensi per SESI x metode (IoU 0.5)
-#    Evaluasi frame-level: frame diam dari Tabel 3.2 (robot berhenti).
-#    Metrik = kemampuan detektor membaca citra, BUKAN perilaku robot.
-#    Latensi = waktu proses per frame berkas, bukan latensi sistem saat jalan.
+# --- Tabel 4.3: precision, recall, F1, latensi per sesi (IoU 0,5) ---------
 .venv/bin/python scripts/eval_deteksi.py --sesi S1 S2 S3 S4 S5
-#    -> data/eval/tabel_4_3.csv  (10 baris: 5 sesi x 2 metode)
-#    Baseline HOG+SVM perlu dilatih sekali dari anotasi yang sama:
+#    Butuh data/frame/<sesi>/ dan data/label/<sesi>/ dari
+#    scripts/ambil_frame_anotasi.py + anotasi YOLO (lihat bagian Tabel 3.2).
+#    Baseline HOG+SVM dilatih sekali dari anotasi yang sama:
 .venv/bin/python scripts/eval_deteksi.py --sesi S1 --latih-baseline
+#    -> data/eval/tabel_4_3.csv (10 baris: 5 sesi x 2 metode)
 
-# Tabel 4.4 + 4.6 - satu baris per trial, lalu rekap rerata ± SD
-#    Jalur utama: 50 CSV dari rekam_respons.py -> tabel 4.4 dan 4.6 sekaligus.
-.venv/bin/python scripts/hitung_hasil_trial.py --s5-gagal S5-04,S5-09
-#    -> data/trial/tabel_4_4.csv  (satu baris per trial)
-#    -> data/trial/tabel_4_6.json (rerata ± SD, CI 95 %, Mann-Whitney 320 vs 640)
-#    Kriteria sukses Tabel 3.4: S1/S2 gagal bila ada celah > 3 s, S3/S4 gagal
-#    bila rerata tinggi 3 detik terakhir di luar 270-330 px, S5 dinilai manual
-#    lewat --s5-gagal.
-#    rekap_trial.py tetap ada untuk trial yang dicatat sebagai JSON log:
-.venv/bin/python scripts/rekap_trial.py --log data/trial/S1-01.json
-#    Nama trial: <skenario>-<nomor>, 5 skenario x 10 ulangan = 50 baris.
-#    Metode tidak masuk nama trial: hanya metode usulan yang mengendalikan
-#    robot. Baseline HOG tidak bisa jalan real-time (6x lebih lambat), jadi
-#    hanya dipakai di Tabel 4.3 yang tidak menuntut waktu nyata.
-#    Log JSON minimal: {"galat_px": [...], "fps":, "latency_ms":, "sukses":}
-
-# Tabel 4.5 + 4.6 - latensi, FPS, CPU, RAM (dari /proc, tanpa psutil)
+# --- Tabel 4.5: latensi, FPS, CPU, RAM dua ukuran masukan ----------------
 .venv/bin/python scripts/ukur_komputasi.py --frames 30 --imgsz 320
 .venv/bin/python scripts/ukur_komputasi.py --frames 30 --imgsz 640
-#    -> data/eval/tabel_4_5.json, dikunci per ukuran masukan ({"320": ..., "640": ...})
-#    Tanpa --imgsz: memakai model di config.yaml dan juga menulis tabel_4_6.json.
-#    Setiap entri menyimpan sampel mentah (latensi_semua, cpu_semua, ram_semua)
+#    Ukuran 640 memerlukan models/yolov8n.onnx (scripts/download_model.py).
+#    -> data/eval/tabel_4_5.json, dikunci per ukuran ({"320": ..., "640": ...})
+#    Tanpa --imgsz: memakai model di config.yaml dan juga menulis
+#    data/eval/tabel_4_6.json untuk setelan aktif.
+#    Tiap entri menyimpan sampel mentah (latensi_semua, cpu_semua, ram_semua)
 #    karena Tabel 4.6 menuntut SD, CI 95 %, dan uji Mann-Whitney.
 
-# Gambar 4.2 - grafik respons kendali (tinggi kotak, galat arah, PWM terhadap waktu)
-.venv/bin/python scripts/rekam_respons.py --kode S1 --detik 20
-#    -> data/respons/S1.csv + data/respons/S1.png
-#    Tanpa hardware (contoh bentuk grafik): tambahkan --mock
-#    Gambar ulang dari CSV: --plot data/respons/S1.csv
+# --- Tabel 4.4: 50 trial robot-level (5 skenario x 10) -------------------
+for s in S1 S2 S3 S4 S5; do for i in $(seq -w 1 10); do
+  PYTHONPATH=src .venv/bin/python scripts/rekam_respons.py --kode $s-$i --detik 20
+done; done
+#    Skrip ini menjalankan kontroler, pengaman, kamera, dan driver yang sama
+#    seperti layanan, tanpa dasbor. Target dikunci otomatis ke kotak TERBESAR
+#    saat trial mulai, jadi berdirilah sendiri di depan kamera pada saat itu;
+#    baris "target dikunci: tinggi ... px" menandakan trial siap.
+#    -> data/respons/<kode>.csv (t, tinggi, galat, PWM) + .png per trial
+#    Gambar 4.2 memakai salah satu CSV ini:
+.venv/bin/python scripts/rekam_respons.py --plot data/respons/S1-01.csv
+
+# --- Tabel 4.4 dan 4.6 dari CSV trial ------------------------------------
+.venv/bin/python scripts/hitung_hasil_trial.py --s5-gagal S5-04,S5-09
+#    Kriteria sukses Tabel 3.4: S1/S2 gagal bila ada celah waktu > 3 s,
+#    S3/S4 gagal bila rerata tinggi 3 detik terakhir di luar 270-330 px,
+#    S5 dinilai manual lewat --s5-gagal (trial yang targetnya tertukar).
+#    -> data/trial/tabel_4_4.csv (satu baris per trial)
+#    -> data/trial/tabel_4_6.json (rerata +- SD, CI 95 %, Mann-Whitney 320 vs 640)
+
+sudo systemctl start human-tracking-robot
 ```
 
 Jumlah baris per tabel:
 
+- Tabel 4.2: 5 baris (A1-A5), satu baris per aspek.
 - Tabel 4.3: 10 baris (5 sesi x 2 metode). Sumber: frame diam Tabel 3.2.
 - Tabel 4.4: 50 baris (5 skenario x 10 ulangan). Sumber: trial robot bergerak.
-- Tabel 4.6: ringkasan Tabel 4.4, satu kolom (metode usulan).
+- Tabel 4.5: 2 baris (320 dan 640 piksel).
+- Tabel 4.6: ringkasan dari Tabel 4.4 (RMSE, success rate) ditambah Tabel 4.5
+  (latensi, FPS, CPU, RAM), satu kolom untuk metode usulan.
+
+`hitung_hasil_trial.py` dan `rekap_trial.py` sama-sama menulis
+`data/trial/tabel_4_4.csv`. Pakai salah satu: yang pertama dari CSV
+`rekam_respons.py`, yang kedua dari berkas JSON log trial. Jangan dijalankan
+bergantian, isinya akan saling menimpa.
 
 `eval_deteksi.py` mencocokkan kotak dengan IoU 0.5 secara greedy satu-ke-satu
 (satu prediksi hanya boleh cocok ke satu ground truth). Detektor pembanding HOG

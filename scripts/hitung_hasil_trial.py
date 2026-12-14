@@ -130,14 +130,29 @@ def main() -> int:
     # Latensi/FPS/CPU/RAM dari pengukuran komputasi (sama untuk semua trial).
     lat, fps, cpu, ram = 0.0, 0.0, 0.0, 0.0
     mentah: dict = {}
-    if Path(args.komputasi).exists():
-        d = json.loads(Path(args.komputasi).read_text())
-        mentah = d
-        kunci = sorted(d, key=lambda k: int(k))[0]
-        lat = d[kunci]["latensi_ms"]["rerata"]
-        fps = d[kunci]["fps"]
-        cpu = d[kunci]["cpu_persen"]
-        ram = d[kunci]["ram_mb"]
+    berkas_komp = Path(args.komputasi)
+    if not berkas_komp.exists():
+        # Jalur cadangan: pengukuran tanpa --imgsz hanya menulis tabel_4_6.json.
+        cadangan = berkas_komp.with_name("tabel_4_6.json")
+        if cadangan.exists():
+            berkas_komp = cadangan
+    if berkas_komp.exists():
+        d = json.loads(berkas_komp.read_text())
+        # tabel_4_5.json berkunci per ukuran ("320"/"640"); tabel_4_6.json
+        # berisi satu entri tanpa kunci.
+        if all(isinstance(v, dict) and "latensi_ms" in v for v in d.values()):
+            mentah = d
+            kunci = sorted(d, key=lambda k: int(k))[0]
+            entri = d[kunci]
+        else:
+            entri = d
+        lat = entri["latensi_ms"]["rerata"]
+        fps = entri["fps"]
+        cpu = entri["cpu_persen"]
+        ram = entri["ram_mb"]
+    else:
+        print("peringatan: tabel komputasi tidak ditemukan; kolom latency/FPS "
+              "diisi 0 - jalankan ukur_komputasi.py lebih dulu")
 
     baris_out, per_skenario = [], {}
     for path in berkas:

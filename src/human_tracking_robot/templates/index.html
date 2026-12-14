@@ -109,7 +109,9 @@
       } else {
         $("box-h").textContent = "–";
       }
-      $("search").textContent = state.searching
+      // innerHTML, bukan textContent: isinya tag <strong>. Dengan
+      // textContent, dashboard menampilkan tag mentahnya sebagai teks.
+      $("search").innerHTML = state.searching
         ? '<strong style="color:#ff9500">BERPUTAR MENCARI</strong>'
         : "–";
       $("driver").textContent = state.mock ? "mock" : "gpio";

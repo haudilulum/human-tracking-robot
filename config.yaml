@@ -185,6 +185,12 @@ control:
   # blur sepanjang sapuan.
   search_burst_deg: 30.0
   max_pwm: 180
+  # Jarak jauh: tinggi kotak <= move_far_height_px (target 300) boleh memakai
+  # PWM sampai move_far_pwm dan berjalan tanpa jeda burst. Diukur: mulai
+  # h 140 butuh 7,3 s -> 5,8 s; h 60 tetap 9,0 s karena rem prediktif yang
+  # membatasi, bukan PWM.
+  move_far_height_px: 120
+  move_far_pwm: 230
   # Sudut belok: PWM = |dx| * proportional_turn, lalu dibatasi turn_max_pwm.
   #   0,10 -> 18 (kena lantai 40)   0,30 -> 33 (kena lantai 40)
   #   0,50 -> 55   0,70 -> 77   1,00 -> 80 (batas)

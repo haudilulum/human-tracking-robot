@@ -600,7 +600,19 @@ class TargetController:
         # berdengung tanpa gerak. Berhenti hanya diputuskan oleh pita berhenti
         # (termasuk histeresis), bukan oleh PWM yang kebetulan terlalu kecil.
         magnitude = int(max(desired, control.move_min_pwm))
-        return min(magnitude, control.max_pwm)
+        return min(magnitude, self._move_cap(control))
+
+    def _is_far(self, control: ControlConfig) -> bool:
+        """Target masih jauh? Dasar: tinggi kotak, bukan galat, supaya
+        nilainya tidak berubah-ubah saat robot bergerak."""
+        h = self.last_height
+        return h is not None and h <= control.move_far_height_px
+
+    def _move_cap(self, control: ControlConfig) -> int:
+        """Batas PWM maju/mundur. Saat jauh boleh lebih tinggi dari max_pwm."""
+        if self._is_far(control):
+            return max(control.max_pwm, min(control.move_far_pwm, 255))
+        return control.max_pwm
 
     def _move_within_burst(self, action: str, distance_error: float,
                            now: float, control: ControlConfig) -> int:
@@ -611,7 +623,8 @@ class TargetController:
         deteksi berikutnya melihat kotak lebih kecil, robot mundur, menembus
         lagi, maju lagi. Oskilasi yang dilaporkan pengguna.
         """
-        if now < self._move_settle_until:
+        far = self._is_far(control)
+        if not far and now < self._move_settle_until:
             return 0
         # Satu burst per deteksi SEGAR, alasan sama dengan belok: deteksi
         # datang tiap ~1,5 s di Pi, sedangkan siklus burst hanya 0,5 s. Tanpa
@@ -636,7 +649,7 @@ class TargetController:
             self._move_started = now
             self._move_action = action
             self._distance_settled = False
-        if now - self._move_started >= control.move_burst_s:
+        if not far and now - self._move_started >= control.move_burst_s:
             self._move_started = None
             self._move_settle_until = now + control.move_settle_s
             return 0

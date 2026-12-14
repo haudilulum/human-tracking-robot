@@ -1110,6 +1110,54 @@ class CenterToleranceTest(unittest.TestCase):
                         "koreksi tengah memakai poros: kedua roda berlawanan")
 
 
+class MoveFarTest(unittest.TestCase):
+    """Target jauh boleh lebih cepat; target dekat tetap dibatasi.
+
+    Keluhan lapangan: mendekat terasa lambat walau target masih kecil di
+    frame. Penyebabnya dua: PWM mentok max_pwm 180 dan duty 68% karena jeda
+    burst. Keduanya hanya boleh dilonggarkan saat target benar-benar jauh -
+    kalau tidak, robot menembus pita berhenti.
+    """
+
+    def _ukur(self, h, detik=3.0):
+        control = load_config(CONFIG_PATH).control
+        controller = TargetController(control)
+        controller.lock(200, 20, 80, h)
+        controller.last_seen_at = 0.0
+        det = Detection(200, 20, 80, h, 0.9)
+        t = 0.0
+        puncak = 0
+        nyala = 0.0
+        total = 0.0
+        while t < detik:
+            cmd, _ = controller.command([det], 480, now=t)
+            if cmd.left or cmd.right:
+                nyala += control.control_period_s
+                puncak = max(puncak, abs(cmd.left))
+            total += control.control_period_s
+            t += control.control_period_s
+        return puncak, nyala / total, control
+
+    def test_far_target_uses_boost_pwm_and_full_duty(self):
+        puncak, duty, control = self._ukur(80)
+        self.assertGreater(puncak, control.max_pwm,
+                           "target jauh harus boleh melewati max_pwm")
+        self.assertGreater(duty, 0.95, "saat jauh tidak boleh ada jeda burst")
+
+    def test_near_target_keeps_cap_and_burst_gap(self):
+        puncak, duty, control = self._ukur(200)
+        self.assertLessEqual(puncak, control.max_pwm,
+                             "target dekat tidak boleh memakai PWM jauh")
+        self.assertLess(duty, 0.95, "target dekat tetap memakai jeda burst")
+
+    def test_boost_limit_sane(self):
+        control = load_config(CONFIG_PATH).control
+        self.assertGreaterEqual(control.move_far_pwm, control.max_pwm)
+        self.assertLessEqual(control.move_far_pwm, 255)
+        self.assertLess(control.move_far_height_px,
+                        control.distance_target_height_px)
+
+
 class MajuKeBelokTest(unittest.TestCase):
     """Transisi MAJU -> BELOK harus langsung mengoreksi, tanpa jeda diam.
 

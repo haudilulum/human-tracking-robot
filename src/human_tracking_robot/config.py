@@ -63,6 +63,12 @@ class ControlConfig:
     # daripada mendekat. 0,20 = 20% lebar frame dari titik tengah.
     arc_max_dx: float = 0.20
     max_pwm: int = 180
+    # Jarak jauh: bila tinggi kotak <= move_far_height_px (target 300, jadi
+    # di bawah separuh), robot boleh memakai PWM sampai move_far_pwm dan
+    # berjalan TANPA jeda burst. Hanya berlaku saat jauh - begitu target
+    # mendekat batasnya kembali max_pwm + jeda, supaya tidak menembus pita.
+    move_far_height_px: int = 120
+    move_far_pwm: int = 230
     proportional_turn: float = 110.0
     proportional_distance: float = 1.10
     left_invert: bool = False

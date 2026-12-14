@@ -153,11 +153,9 @@ control:
   # -0,031, dan dx 0,30/0,60 hasilnya sama. Jangan naik ke 0,25: dx akhir
   # -0,487 (menyeberang jauh). Jangan turun di bawah 0,12: motor butuh durasi
   # cukup untuk mengalahkan gesekan statis gearbox.
-  # 0,20 setelah deg_per_pwm dikalibrasi 0,2: satu pulsa menyapu
-  # 2*85*0,2*0,20 = 6,8 derajat. Diukur: dx0 0,30 -> 1,8 s, 0,50 -> 5,0 s,
-  # 0,70 -> 8,0 s. Nilai 0,32 (10,9 derajat/pulsa) terasa menyentak di lantai;
-  # 0,16 (5,4 derajat) terlalu lambat karena tiap pulsa menunggu deteksi baru.
-  turn_pulse_s: 0.20
+  # Kembali 0,16 seperti keadaan yang terbukti benar di lantai. Nilai 0,32
+  # dan 0,20 sama-sama membuat target terkelewatan.
+  turn_pulse_s: 0.16
   # Laju putar belok, derajat per detik. Batas SEBENARNYA: PWM dihitung dari
   # sini, jadi deg_per_pwm yang salah kalibrasi tidak lagi membuat robot
   # menyapu frame (53 derajat) dalam sepersekian detik lalu kehilangan target.
@@ -212,13 +210,14 @@ control:
   # menjadi sudut yang ditempuh, supaya robot berhenti berbelok tepat saat
   # sudut yang dibutuhkan tercapai - bukan terus berbelok sampai deteksi
   # berikutnya tiba (~1 s).
-  # HASIL UKUR DI LANTAI: PWM 100 selama 2 detik menempuh 20 derajat pada
-  # SATU roda (roda lain menyeret lantai) -> 0,1 derajat per PWM-detik.
-  # Saat berbelok robot memakai POROS: dua roda berlawanan arah, jadi putaran
-  # tubuh = 2x kontribusi satu roda -> 0,2.
-  # Nilai lama 1,0 adalah TEBAKAN (5x terlalu optimistis): semua anggaran
-  # sudut, keputusan berhenti, dan pemendekan pulsa membesar 5x lipat.
-  deg_per_pwm: 0.2
+  # Skala kerja jalur BELOK, bukan laju fisik. Jalur belok punya loop belajar
+  # gain yang menyesuaikan sendiri; 1,0 adalah angka yang terbukti benar di
+  # lantai (mengubahnya ke 0,2 membuat target terkelewatan).
+  deg_per_pwm: 1.0
+  # Laju putar FISIK hasil ukur (PWM 100 selama 2 s = 20 derajat pada satu
+  # roda; poros dua roda berlawanan -> 0,2). Dipakai HANYA oleh sapuan mencari
+  # supaya 450 derajat di angka benar-benar 450 derajat putaran tubuh.
+  search_deg_per_pwm: 0.2
   # Data deteksi lebih tua dari ini diredam bertahap sampai nol pada
   # target_timeout_s. Dulu 0,6 s: perintah belok PWM penuh diulang ~0,6 s
   # lebih dulu (7 kali di 0,08 s) sebelum mulai meredam — sudut yang sudah

@@ -763,17 +763,19 @@ class TargetController:
         # tetap. search_pwm poros bisa 80 derajat/detik; burst 0,30 detik
         # berarti 24 derajat - hampir setengah frame, kamera blur sepanjang
         # sapuan dan target terlewat.
-        # Laju memakai deg_per_pwm yang SUDAH dikalibrasi di lantai (0,2).
-        # Gain belajar TIDAK ikut dikalikan di sini: gain itu faktor koreksi
-        # untuk angka yang belum terkalibrasi, jadi memakainya lagi akan
-        # menghitung dua kali dan sapuan berhenti sebelum satu putaran.
-        laju = 2.0 * control.search_pwm * control.deg_per_pwm
+        # Laju memakai gain yang SUDAH dipelajari dari koreksi belok: selama
+        # ini sapuan memakai deg_per_pwm mentah, jadi kalau angka itu meleset
+        # robot berhenti mencari setelah seperempat putaran (akumulasi 360
+        # derajat versi angka, tubuh baru 76).
+        # Sapuan memakai laju FISIK hasil ukur (search_deg_per_pwm), bukan
+        # skala kerja jalur belok dan bukan gain: gain hanya menutupi selisih
+        # deg_per_pwm di jalur belok, sedangkan sapuan harus benar-benar
+        # menempuh search_full_deg.
+        laju = 2.0 * control.search_pwm * control.search_deg_per_pwm
         burst_s = (control.search_burst_deg / laju) if laju > 1e-9 \
             else control.search_burst_s
-        # Langkah terakhir dipendekkan supaya berhenti TEPAT di
-        # search_full_deg. Tanpa ini burst penuh terakhir tetap jalan
-        # walaupun sisa anggaran tinggal 2 derajat: sapuan 450 tercatat
-        # 459 derajat (kelebihan satu langkah penuh).
+        # Langkah terakhir dipendekkan supaya berhenti tepat di
+        # search_full_deg, bukan kelebihan satu langkah penuh.
         sisa = control.search_full_deg - self._search_deg
         if laju > 1e-9 and sisa > 0.0:
             burst_s = min(burst_s, sisa / laju)
@@ -801,10 +803,10 @@ class TargetController:
         besar = min(control.search_pwm, control.max_pwm)
         # Akumulasi sudut nyata per tick kendali (0,08 s). Dipakai untuk
         # berhenti tepat setelah 360 derajat.
-        self._search_deg += (2.0 * besar * control.deg_per_pwm
+        self._search_deg += (2.0 * besar * control.search_deg_per_pwm
                              * control.control_period_s)
-        # Berhenti TEPAT di search_full_deg: pengecekan anggaran hanya di awal
-        # burst membuat kelebihan satu langkah penuh (450 tercatat 459 derajat).
+        # Berhenti tepat di anggaran: pengecekan hanya di awal burst membuat
+        # sapuan 450 derajat tercatat 459 (kelebihan satu langkah penuh).
         if self._search_deg >= control.search_full_deg - 1e-9:
             self.unlock()
             return Command()

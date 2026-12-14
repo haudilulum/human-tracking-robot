@@ -58,7 +58,7 @@ class ControlConfig:
     # hanya membuat motor berkedut: gesekan statis gearbox belum kalah, roda
     # tidak menggelinding, robot diam walau PWM di atas lantai. Mode
     # pencarian tidak terkena karena menembak kontinu 0,25 s.
-    turn_pulse_s: float = 0.20
+    turn_pulse_s: float = 0.16
     # Batas atas perpanjangan pulsa saat laju putar terukur lebih lambat dari
     # dugaan (turn_gain < 1). Terlalu panjang = menyapu jauh melewati target
     # sebelum kamera sempat memperbarui posisi.
@@ -94,7 +94,15 @@ class ControlConfig:
     # berbelok sampai deteksi berikutnya tiba.
     # Hasil ukur lantai: PWM 100 selama 2 s menempuh 20 derajat pada satu roda
     # -> 0,1. Berbelok memakai poros (dua roda berlawanan) -> 0,2.
-    deg_per_pwm: float = 0.2
+    # Skala kerja jalur BELOK. Bukan laju fisik: jalur belok punya loop
+    # belajar gain yang menyesuaikan sendiri terhadap laju nyata, dan 1,0
+    # adalah angka yang terbukti stabil di lantai. Jangan diubah tanpa
+    # mengukur ulang perilaku belok.
+    deg_per_pwm: float = 1.0
+    # Laju putar FISIK hasil ukur lantai, dipakai HANYA oleh sapuan mencari:
+    # PWM 100 selama 2 s = 20 derajat pada satu roda; poros memakai dua roda
+    # berlawanan -> 0,2 derajat per PWM-detik.
+    search_deg_per_pwm: float = 0.2
     # Belok dilakukan dalam burst pendek, lalu robot WAJIB diam selama
     # turn_settle_s supaya kamera dan pelacakan optik sempat memperbarui posisi
     # target. Tanpa jeda ini sudut yang benar-benar ditempuh tidak pernah

@@ -683,9 +683,7 @@ class TargetController:
             if dp > 1e-6:
                 contoh = dp / self._move_pwm_sum
                 # Rata-rata bergerak: satu pengukuran bisa terganggu gerak target.
-                baru = 0.7 * self._px_gain + 0.3 * contoh
-                self._px_gain = max(control.px_gain_min,
-                                    min(control.px_gain_max, baru))
+                self._px_gain = 0.7 * self._px_gain + 0.3 * contoh
                 self._px_gain_samples += 1
         if h is not None:
             self._last_move_h = h

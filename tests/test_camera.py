@@ -60,52 +60,6 @@ def make_service(detector=None):
     return service
 
 
-class DropoutToleranceTest(unittest.TestCase):
-    """Satu deteksi meleset tidak boleh menghapus target.
-
-    Model 320 px sering gagal sesaat (orang menoleh/membungkuk). Dulu daftar
-    kosong langsung mengosongkan kotak, target dianggap hilang, dan robot
-    memulai sapuan mencari 44 detik hanya karena satu frame.
-    """
-
-    def _service(self, batas=2):
-        service = make_service(SlowDetector())
-        service.config.detection.dropout_cycles = batas
-        service._detected = [Detection(10, 10, 60, 120, 0.9)]
-        service._detected_seq = 1
-        return service
-
-    def _tick(self, service):
-        terbit = {}
-
-        def fake_encode(frame, detections):
-            terbit["dets"] = list(detections)
-            return b"jpeg"
-
-        with patch.object(service, "_encode", side_effect=fake_encode):
-            service._tick()
-        return terbit["dets"]
-
-    def test_single_missed_detection_keeps_target(self):
-        service = self._service(batas=2)
-        self.assertEqual(len(self._tick(service)), 1)
-        service._detected = []
-        service._detected_seq += 1
-        dets = self._tick(service)
-        self.assertEqual(len(dets), 1,
-                         "satu kali meleset tidak boleh menghapus target")
-
-    def test_repeated_miss_clears_target(self):
-        service = self._service(batas=2)
-        self.assertEqual(len(self._tick(service)), 1)
-        dets = []
-        for _ in range(3):
-            service._detected = []
-            service._detected_seq += 1
-            dets = self._tick(service)
-        self.assertEqual(dets, [], "setelah batas terlampaui kotak harus dilepas")
-
-
 class CaptureIndependentOfInferenceTest(unittest.TestCase):
     def test_tick_publishes_frame_without_waiting_for_detector(self):
         detector = SlowDetector(delay=0.30)

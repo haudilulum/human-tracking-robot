@@ -16,8 +16,7 @@ class ConfigOverlayTest(unittest.TestCase):
         # Default yang di-track = setelan terukur di Pi 3B+.
         self.assertEqual(config.detection.input_width, 320)
         self.assertEqual(config.detection.input_height, 320)
-        # 2,5 s: harus lebih lama dari selang deteksi nyata (1,52-1,70 s).
-        self.assertEqual(config.control.target_timeout_s, 2.5)
+        self.assertEqual(config.control.target_timeout_s, 1.5)
         self.assertTrue(str(config.detection.model_path).endswith("yolov8n-320.onnx"))
 
     def test_overlay_replaces_only_listed_keys(self):

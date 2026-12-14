@@ -256,7 +256,10 @@ class TargetControllerTest(unittest.TestCase):
             cmd, _ = controller.command([det], 480, now=1000.0 + t)
             if cmd.left:
                 n += 1
-                dx -= (abs(cmd.left) * controller.control.deg_per_pwm
+                # deg_per_pwm sekarang berarti laju putar TUBUH saat poros
+                # (dua roda berlawanan), jadi kedua roda dijumlahkan.
+                dx -= ((abs(cmd.left) + abs(cmd.right))
+                       * controller.control.deg_per_pwm
                        * controller.control.control_period_s) / controller.control.fov_deg
             t += controller.control.control_period_s
         # Sejak pemendekan pulsa dipindah ke DURASI, satu pulsa bisa
@@ -1118,33 +1121,35 @@ class SearchSweepTest(unittest.TestCase):
     tidak pernah terlihat.
     """
 
-    def _sapu(self, gain, batas=400.0):
+    def _sapu(self, batas=400.0):
         control = load_config(CONFIG_PATH).control
         controller = TargetController(control)
-        controller._turn_gain = gain
         controller.lock(150, 20, 80, 200)
         controller.last_seen_at = 0.0
         t = 0.0
         fisik = 0.0
         while t < batas:
             cmd, _ = controller.command([], 480, now=t)
-            fisik += (cmd.right - cmd.left) * control.deg_per_pwm * gain \
+            fisik += (cmd.right - cmd.left) * control.deg_per_pwm \
                 * control.control_period_s
             t += control.control_period_s
             if controller.locked_box is None:
                 break
         return t, abs(fisik)
 
-    def test_slow_real_rate_still_sweeps_full_circle(self):
-        t, fisik = self._sapu(0.2)
-        self.assertGreaterEqual(fisik, 300.0,
-                                "sapuan berhenti sebelum satu putaran penuh")
-        self.assertGreater(t, 60.0, "berhenti terlalu cepat untuk laju lambat")
+    def test_sweep_covers_search_full_deg(self):
+        """Sapuan memakai deg_per_pwm terkalibrasi, jadi 450 derajat di angka
+        harus benar-benar 450 derajat putaran tubuh."""
+        control = load_config(CONFIG_PATH).control
+        _, fisik = self._sapu()
+        self.assertGreaterEqual(fisik, control.search_full_deg * 0.9)
+        self.assertLessEqual(fisik, control.search_full_deg * 1.35)
 
-    def test_nominal_gain_sweeps_about_one_circle(self):
-        _, fisik = self._sapu(1.0)
-        self.assertGreaterEqual(fisik, 300.0)
-        self.assertLessEqual(fisik, 540.0)
+    def test_sweep_finishes_before_timeout(self):
+        t, _ = self._sapu()
+        control = load_config(CONFIG_PATH).control
+        self.assertLess(t, control.search_timeout_s,
+                        "sapuan terpotong jaring pengaman waktu")
 
     def test_timeout_is_only_a_safety_net(self):
         control = load_config(CONFIG_PATH).control

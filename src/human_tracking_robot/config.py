@@ -62,6 +62,8 @@ class ControlConfig:
     # Batas atas perpanjangan pulsa saat laju putar terukur lebih lambat dari
     # dugaan (turn_gain < 1). Terlalu panjang = menyapu jauh melewati target
     # sebelum kamera sempat memperbarui posisi.
+    # Batas atas pemendekan/pemanjangan pulsa. 0,32 s pulsa dasar menyapu
+    # 10,9 derajat; batas 0,45 memberi ruang untuk koreksi galat besar.
     turn_pulse_max_s: float = 0.45
     max_pwm: int = 180
     # Jarak jauh: bila tinggi kotak <= move_far_height_px (target 300, jadi
@@ -90,7 +92,9 @@ class ControlConfig:
     # PWM yang diperintahkan menjadi sudut yang ditempuh, supaya robot berhenti
     # berbelok begitu sudut yang dibutuhkan sudah tercapai - bukan terus
     # berbelok sampai deteksi berikutnya tiba.
-    deg_per_pwm: float = 1.0
+    # Hasil ukur lantai: PWM 100 selama 2 s menempuh 20 derajat pada satu roda
+    # -> 0,1. Berbelok memakai poros (dua roda berlawanan) -> 0,2.
+    deg_per_pwm: float = 0.2
     # Belok dilakukan dalam burst pendek, lalu robot WAJIB diam selama
     # turn_settle_s supaya kamera dan pelacakan optik sempat memperbarui posisi
     # target. Tanpa jeda ini sudut yang benar-benar ditempuh tidak pernah

@@ -74,7 +74,10 @@ control:
   # lambat tapi kamera selalu punya frame tajam untuk diperiksa.
   # Cap durasi burst. 0,20 s memotong sapuan 30 derajat menjadi 24 (laju
   # 120 deg/s), jadi sudut per siklus lebih kecil dari yang dirancang.
-  search_burst_s: 0.40
+  # Dinaikkan 0,40 -> 1,50 setelah deg_per_pwm dikalibrasi 0,2: sapuan 30
+  # derajat pada PWM 60 butuh 30/(2*60*0,2) = 1,25 s. Cap lama 0,40 memotong
+  # tiap burst jadi 9,6 derajat sehingga satu putaran butuh 40+ hentian.
+  search_burst_s: 1.50
   # Jeda diam setelah sapuan. HARUS > satu siklus inferensi (~1,7 s di model
   # 320 Pi): 1,20 s membuat robot berputar lagi SEBELUM deteksi dari sapuan
   # pertama selesai diproses, jadi target baru terlihat sementara robot
@@ -146,7 +149,11 @@ control:
   # -0,031, dan dx 0,30/0,60 hasilnya sama. Jangan naik ke 0,25: dx akhir
   # -0,487 (menyeberang jauh). Jangan turun di bawah 0,12: motor butuh durasi
   # cukup untuk mengalahkan gesekan statis gearbox.
-  turn_pulse_s: 0.16
+  # 0,32 (dari 0,16) setelah deg_per_pwm dikalibrasi 0,2: satu pulsa kini
+  # menyapu 2*85*0,2*0,32 = 10,9 derajat, jadi galat 0,50 (26 derajat) selesai
+  # dalam 3 deteksi (~3,8 s), bukan 6 deteksi (~8,4 s). Diukur: dx0 0,30 ->
+  # 1,7 s, 0,50 -> 3,8 s, 0,70 -> 4,9 s, tanpa melewati tengah.
+  turn_pulse_s: 0.32
   # Laju putar belok, derajat per detik. Batas SEBENARNYA: PWM dihitung dari
   # sini, jadi deg_per_pwm yang salah kalibrasi tidak lagi membuat robot
   # menyapu frame (53 derajat) dalam sepersekian detik lalu kehilangan target.
@@ -202,9 +209,14 @@ control:
   # Laju putar robot, derajat per detik per satuan PWM. Dipakai mengubah PWM
   # menjadi sudut yang ditempuh, supaya robot berhenti berbelok tepat saat
   # sudut yang dibutuhkan tercapai - bukan terus berbelok sampai deteksi
-  # berikutnya tiba (~1 s). Kalibrasi: perintah PWM 100 selama 2 detik, ukur
-  # sudut yang ditempuh, deg_per_pwm = sudut / (100 x 2).
-  deg_per_pwm: 1.0
+  # berikutnya tiba (~1 s).
+  # HASIL UKUR DI LANTAI: PWM 100 selama 2 detik menempuh 20 derajat pada
+  # SATU roda (roda lain menyeret lantai) -> 0,1 derajat per PWM-detik.
+  # Saat berbelok robot memakai POROS: dua roda berlawanan arah, jadi putaran
+  # tubuh = 2x kontribusi satu roda -> 0,2.
+  # Nilai lama 1,0 adalah TEBAKAN (5x terlalu optimistis): semua anggaran
+  # sudut, keputusan berhenti, dan pemendekan pulsa membesar 5x lipat.
+  deg_per_pwm: 0.2
   # Data deteksi lebih tua dari ini diredam bertahap sampai nol pada
   # target_timeout_s. Dulu 0,6 s: perintah belok PWM penuh diulang ~0,6 s
   # lebih dulu (7 kali di 0,08 s) sebelum mulai meredam — sudut yang sudah

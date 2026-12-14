@@ -770,6 +770,13 @@ class TargetController:
         laju = 2.0 * control.search_pwm * control.deg_per_pwm
         burst_s = (control.search_burst_deg / laju) if laju > 1e-9 \
             else control.search_burst_s
+        # Langkah terakhir dipendekkan supaya berhenti TEPAT di
+        # search_full_deg. Tanpa ini burst penuh terakhir tetap jalan
+        # walaupun sisa anggaran tinggal 2 derajat: sapuan 450 tercatat
+        # 459 derajat (kelebihan satu langkah penuh).
+        sisa = control.search_full_deg - self._search_deg
+        if laju > 1e-9 and sisa > 0.0:
+            burst_s = min(burst_s, sisa / laju)
         burst_s = min(max(burst_s, 0.05), control.search_burst_s)
         # Satu putaran penuh lalu berhenti. Timer buta berhenti sebelum 360:
         # cap burst_s (0,20 s) memotong sapuan 30 derajat menjadi 24, dan
@@ -796,6 +803,11 @@ class TargetController:
         # berhenti tepat setelah 360 derajat.
         self._search_deg += (2.0 * besar * control.deg_per_pwm
                              * control.control_period_s)
+        # Berhenti TEPAT di search_full_deg: pengecekan anggaran hanya di awal
+        # burst membuat kelebihan satu langkah penuh (450 tercatat 459 derajat).
+        if self._search_deg >= control.search_full_deg - 1e-9:
+            self.unlock()
+            return Command()
         if self._search_dir < 0:
             return Command(-besar, besar)
         return Command(besar, -besar)

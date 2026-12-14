@@ -81,7 +81,10 @@ control:
   # 320 Pi): 1,20 s membuat robot berputar lagi SEBELUM deteksi dari sapuan
   # pertama selesai diproses, jadi target baru terlihat sementara robot
   # sudah melewatinya. 3,5 s = ~2x waktu inferensi.
-  search_settle_s: 3.50
+  # 5,0 s: deteksi di Pi butuh 1,52-1,70 s per frame DAN frame pertama setelah
+  # gerak masih blur, jadi jeda 3,5 s kadang habis sebelum ada satu frame bersih.
+  # Akibatnya robot melangkah lagi padahal belum sempat melihat.
+  search_settle_s: 5.00
   # Jaring pengaman saja; sapuan berhenti karena sudut (search_full_deg).
   # Dinaikkan 120 -> 200 karena sejak sapuan memakai gain hasil belajar,
   # laju nyata yang jauh lebih lambat butuh ~145 s untuk satu putaran -
@@ -89,7 +92,7 @@ control:
   # tidak pernah terlihat.
   # 45 langkah x (0,42 s putar + 3,5 s diam) = ~159 s untuk 450 derajat;
   # jaring pengaman diberi margin 80 s.
-  search_timeout_s: 240.0
+  search_timeout_s: 300.0
   # Sapuan berhenti setelah sudut ini, dihitung dari PWM yang benar-benar
   # keluar. 450 = satu putaran lebih 90 derajat: kelebihan itu menutup celah
   # di sisi awal sapuan (target yang tepat berada di tepi frame saat lock
@@ -150,11 +153,11 @@ control:
   # -0,031, dan dx 0,30/0,60 hasilnya sama. Jangan naik ke 0,25: dx akhir
   # -0,487 (menyeberang jauh). Jangan turun di bawah 0,12: motor butuh durasi
   # cukup untuk mengalahkan gesekan statis gearbox.
-  # 0,32 (dari 0,16) setelah deg_per_pwm dikalibrasi 0,2: satu pulsa kini
-  # menyapu 2*85*0,2*0,32 = 10,9 derajat, jadi galat 0,50 (26 derajat) selesai
-  # dalam 3 deteksi (~3,8 s), bukan 6 deteksi (~8,4 s). Diukur: dx0 0,30 ->
-  # 1,7 s, 0,50 -> 3,8 s, 0,70 -> 4,9 s, tanpa melewati tengah.
-  turn_pulse_s: 0.32
+  # 0,20 setelah deg_per_pwm dikalibrasi 0,2: satu pulsa menyapu
+  # 2*85*0,2*0,20 = 6,8 derajat. Diukur: dx0 0,30 -> 1,8 s, 0,50 -> 5,0 s,
+  # 0,70 -> 8,0 s. Nilai 0,32 (10,9 derajat/pulsa) terasa menyentak di lantai;
+  # 0,16 (5,4 derajat) terlalu lambat karena tiap pulsa menunggu deteksi baru.
+  turn_pulse_s: 0.20
   # Laju putar belok, derajat per detik. Batas SEBENARNYA: PWM dihitung dari
   # sini, jadi deg_per_pwm yang salah kalibrasi tidak lagi membuat robot
   # menyapu frame (53 derajat) dalam sepersekian detik lalu kehilangan target.

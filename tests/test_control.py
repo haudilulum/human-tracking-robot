@@ -265,7 +265,14 @@ class TargetControllerTest(unittest.TestCase):
         # Sejak pemendekan pulsa dipindah ke DURASI, satu pulsa bisa
         # menyeberangi titik tengah sedikit. Yang penting bukan tanda dx,
         # melainkan: berhenti di dalam toleransi dan tidak berputar terus.
-        self.assertLessEqual(abs(dx), controller.control.center_tolerance + 0.02,
+        # Lantai resolusi = satu tick kendali: 2*85*0,2*0,08 = 2,7 derajat =
+        # 0,05 dx. Pulsa tidak bisa dipendekkan di bawah itu, jadi batas
+        # praktisnya toleransi + satu tick.
+        satu_tick_dx = (2.0 * 85 * controller.control.deg_per_pwm
+                        * controller.control.control_period_s
+                        / controller.control.fov_deg)
+        self.assertLessEqual(abs(dx),
+                             controller.control.center_tolerance + satu_tick_dx,
                              f"melewati toleransi: dx {dx:+.3f}")
         self.assertLess(n, 20, f"berputar terus: {n} pulsa")
 

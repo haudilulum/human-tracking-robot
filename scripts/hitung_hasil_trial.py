@@ -191,7 +191,7 @@ def main() -> int:
     ringkas = {
         "n_trial": len(baris_out),
         "rmse": {"rerata": round(statistics.fmean(semua_rmse), 1),
-                 "sd": round(statistics.pstdev(semua_rmse), 1) if len(semua_rmse) > 1 else 0.0,
+                 "sd": round(statistics.stdev(semua_rmse), 1) if len(semua_rmse) > 1 else 0.0,
                  "ci95": [round(lo, 1), round(hi, 1)]},
         "success_rate": round(100.0 * sum(semua_ok) / len(semua_ok), 1),
         "latency_ms": lat, "fps": fps, "cpu": cpu, "ram": ram,

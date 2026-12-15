@@ -67,32 +67,36 @@ def main() -> int:
         return 1
 
     n = len(pilihan)
-    fig, ax = plt.subplots(3, n, figsize=(4.2 * n, 8.4), sharex="col",
+    fig, ax = plt.subplots(n, 3, figsize=(10.0, 2.35 * n), sharex="col",
                            squeeze=False)
     for i, path in enumerate(pilihan):
         kode = path.stem
         sesi = kode.split("-")[0]
         t, tinggi, galat, kiri, kanan = baca(path)
-        a0, a1, a2 = ax[0][i], ax[1][i], ax[2][i]
-        a0.plot(t, tinggi, color="tab:blue", lw=1.2)
-        a0.axhline(300, color="tab:red", ls="--", lw=1)
+        a0, a1, a2 = ax[i][0], ax[i][1], ax[i][2]
+        a0.plot(t, tinggi, color="tab:blue", lw=1.0)
+        a0.axhline(300, color="tab:red", ls="--", lw=0.9)
         a0.axhspan(250, 350, color="tab:red", alpha=0.10)
         a0.set_ylim(0, max(380, max(tinggi) * 1.05))
-        a0.set_title(f"{JUDUL.get(sesi, sesi)}\n{kode}", fontsize=9)
-        a1.plot(t, galat, color="tab:orange", lw=1.2)
-        a1.axhline(0, color="gray", lw=0.8)
+        a0.set_title(f"{JUDUL.get(sesi, sesi)} - {kode}", fontsize=8.5, loc="left")
+        a1.plot(t, galat, color="tab:orange", lw=1.0)
+        a1.axhline(0, color="gray", lw=0.7)
         a1.axhspan(-0.10, 0.10, color="tab:green", alpha=0.10)
-        a2.plot(t, kiri, label="kiri", color="tab:green", lw=1.0)
-        a2.plot(t, kanan, label="kanan", color="tab:purple", lw=1.0)
-        a2.axhline(0, color="gray", lw=0.8)
-        a2.set_xlabel("Waktu (s)")
+        a2.plot(t, kiri, label="kiri", color="tab:green", lw=0.9)
+        a2.plot(t, kanan, label="kanan", color="tab:purple", lw=0.9)
+        a2.axhline(0, color="gray", lw=0.7)
+        a2.set_xlabel("Waktu (s)", fontsize=8)
         if i == 0:
-            a0.set_ylabel("Tinggi kotak (px)")
-            a1.set_ylabel("Galat arah")
-            a2.set_ylabel("PWM")
+            a0.set_title("Tinggi kotak (px)\n" + a0.get_title(), fontsize=8.5, loc="left")
+            a1.set_title("Galat arah", fontsize=8.5, loc="left")
+            a2.set_title("PWM kiri dan kanan", fontsize=8.5, loc="left")
+        else:
+            a1.set_title("", fontsize=8)
+            a2.set_title("", fontsize=8)
         for a in (a0, a1, a2):
             a.grid(alpha=0.25)
-    ax[2][0].legend(loc="lower right", fontsize=7)
+            a.tick_params(labelsize=7.5)
+    ax[0][2].legend(loc="upper right", fontsize=7)
     fig.tight_layout()
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

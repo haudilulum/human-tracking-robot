@@ -803,6 +803,14 @@ Pra-anotasi untuk mempercepat (opsional, tetap wajib diperiksa manual):
 #    terlewat (khas S5), hapus kotak ganda, sebelum eval_deteksi.py dipakai.
 ```
 
+Untuk memeriksa cepat tanpa membuka frame satu per satu, buat lembar kontak
+(20 frame berlabel per gambar, kotak digambar dari .txt yang ada):
+
+```bash
+.venv/bin/python scripts/kontak_anotasi.py --kode S5 --daftar s5_satu_kotak.txt
+#    -> data/kontak/S5_01.png ... (nama frame + jumlah kotak di tiap sel)
+```
+
 ### Anotasi frame di Roboflow
 
 Anotasi adalah ground truth, jadi tetap diputuskan manusia. Roboflow hanya

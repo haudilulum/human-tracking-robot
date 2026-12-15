@@ -43,24 +43,39 @@ def video_stats(path: Path) -> tuple[float, int, float]:
     return durasi, frame, fps
 
 
-def hitung_anotasi(label_dir: Path) -> tuple[int, int]:
-    """Kembalikan (jumlah berkas beranotasi, jumlah kotak)."""
+def hitung_anotasi(label_dir: Path, frame_dir: Path | None = None) -> tuple[int, int, int]:
+    """Kembalikan (berkas beranotasi, jumlah kotak, berkas yatim).
+
+    Berkas yatim adalah .txt yang frame-nya sudah tidak ada, misalnya sisa
+    ekstraksi dengan --interval berbeda. Berkas seperti itu tidak dihitung,
+    karena kalau ikut dihitung jumlah anotasi pada Tabel 3.2 menjadi lebih
+    besar daripada jumlah frame yang benar-benar dievaluasi.
+    """
     berkas = 0
     kotak = 0
+    yatim = 0
     if not label_dir.is_dir():
-        return 0, 0
+        return 0, 0, 0
     for txt in sorted(label_dir.glob("*.txt")):
+        if frame_dir is not None and frame_dir.is_dir():
+            ada = any((frame_dir / f"{txt.stem}{ext}").exists()
+                      for ext in (".jpg", ".jpeg", ".png", ".bmp"))
+            if not ada:
+                yatim += 1
+                continue
         baris = [ln.strip() for ln in txt.read_text().splitlines() if ln.strip()]
         if baris:
             berkas += 1
             kotak += len(baris)
-    return berkas, kotak
+    return berkas, kotak, yatim
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", default=str(ROOT / "data" / "video"))
     ap.add_argument("--label", default=str(ROOT / "data" / "label"))
+    ap.add_argument("--frame", default=str(ROOT / "data" / "frame"),
+                    help="dipakai untuk memastikan label punya frame pasangannya")
     ap.add_argument("--durasi-nyata", type=float, default=None,
                     help="durasi jam dinding rekaman (detik) untuk berkas "
                          "dengan fps metadata salah; mis. 180")
@@ -68,6 +83,7 @@ def main() -> int:
 
     vdir = Path(args.video)
     ldir = Path(args.label)
+    fdir = Path(args.frame) if args.frame else None
     videos = sorted(vdir.glob("*.mp4"))
     if not videos:
         print(f"tidak ada berkas .mp4 di {vdir}")
@@ -82,9 +98,13 @@ def main() -> int:
         if args.durasi_nyata:
             durasi = args.durasi_nyata
             fps = frame / durasi if durasi else 0.0
-        n_berkas, n_kotak = hitung_anotasi(ldir / kode)
+        n_berkas, n_kotak, n_yatim = hitung_anotasi(ldir / kode,
+                                                   fdir / kode if fdir else None)
         total_f += frame
         total_a += n_kotak
+        if n_yatim:
+            print(f"  !! {kode}: {n_yatim} berkas label tanpa frame (dilewati; "
+                  f"hapus atau ekstrak ulang framenya)")
         print(f"{kode:<6}{durasi:>7.0f} s{frame:>9}{n_kotak:>10}{n_berkas:>19}"
               f"{fps:>8.1f}")
     print(f"{'total':<6}{'':>9}{total_f:>9}{total_a:>10}")

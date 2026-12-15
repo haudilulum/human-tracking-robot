@@ -793,6 +793,16 @@ sudo systemctl stop human-tracking-robot
 (`kelas x_tengah y_tengah lebar tinggi`, nilai 0..1). Satu baris = satu kotak,
 jadi "jumlah anotasi" pada laporan = total baris seluruh berkas txt sesi itu.
 
+Pra-anotasi untuk mempercepat (opsional, tetap wajib diperiksa manual):
+
+```bash
+.venv/bin/python scripts/pra_anotasi.py --kode S1 S2 S3 S4 S5
+#    -> data/label/<sesi>/*.txt berisi kotak awal dari detektor AI
+#    Tanpa --timpa, .txt yang sudah dikoreksi tidak ditimpa saat dijalankan ulang.
+#    Hasil model BUKAN ground truth: periksa tiap kotak, tambahkan orang yang
+#    terlewat (khas S5), hapus kotak ganda, sebelum eval_deteksi.py dipakai.
+```
+
 ### Anotasi frame di Roboflow
 
 Anotasi adalah ground truth, jadi tetap diputuskan manusia. Roboflow hanya
@@ -1021,6 +1031,7 @@ scripts/                        # skrip pengumpul data laporan
 ├── test_distance.py            # uji HC-SR04 tanpa robot
 ├── rekam_sesi.py               # rekam video sesi (Tabel 3.2)
 ├── ambil_frame_anotasi.py      # ekstrak frame untuk anotasi
+├── pra_anotasi.py              # kotak awal dari detektor, wajib dikoreksi
 ├── hitung_dataset.py           # rekap durasi/frame/anotasi
 ├── rekam_respons.py            # grafik respons kendali (Gambar 4.2) + CSV trial
 ├── verifikasi_fungsional.py    # 5 aspek fungsional (Tabel 4.2)

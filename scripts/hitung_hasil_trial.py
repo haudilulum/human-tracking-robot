@@ -117,6 +117,9 @@ def main() -> int:
     ap.add_argument("--out", default=str(ROOT / "data" / "trial"))
     ap.add_argument("--lebar", type=int, default=480)
     ap.add_argument("--s5-gagal", default="", help="mis. S5-03,S5-07")
+    ap.add_argument("--rinci", action="store_true",
+                    help="cetak satu baris per trial: durasi, celah maksimum, "
+                         "rerata tinggi 3 detik terakhir, dan status pita")
     ap.add_argument("--komputasi", default=str(ROOT / "data" / "eval" / "tabel_4_5.json"))
     args = ap.parse_args()
 
@@ -169,6 +172,10 @@ def main() -> int:
         baris_out.append([kode, skenario, f"{v['rmse_px']:.1f}", f"{fps:.2f}",
                           f"{lat:.0f}", ok])
         per_skenario.setdefault(skenario, []).append((v, ok))
+        if args.rinci:
+            print(f"{kode}  durasi {v['durasi_s']:5.1f} s  celah {v['celah_maks_s']:4.1f} s"
+                  f"  ekor {v['ekor_px']:6.1f} px  pita {'ya' if v['di_pita'] else 'tidak'}"
+                  f"  sukses {ok}")
 
     outdir = Path(args.out)
     outdir.mkdir(parents=True, exist_ok=True)

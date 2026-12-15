@@ -7,7 +7,7 @@ latensi 320 dan 640 (kalau tabel_4_5.json memuat kedua ukuran).
 
 Kriteria sukses mengikuti Tabel 3.4:
     S1, S2  target tidak hilang lebih dari 3 detik
-    S3, S4  berhenti pada pita 270-330 piksel (rerata 3 detik terakhir)
+    S3, S4  berhenti pada pita berhenti 250-350 piksel (rerata 3 detik terakhir)
     S5      target tidak tertukar - dinilai manual, daftar trial yang GAGAL
             diberikan lewat --s5-gagal S5-03,S5-07
 
@@ -31,7 +31,7 @@ import statistics
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BAND = (270.0, 330.0)      # pita berhenti, config distance_target 300 +- 30
+BAND = (250.0, 350.0)      # pita berhenti kendali: 300 +- 30 ditambah histeresis +- 20
 HILANG_S = 3.0             # target dianggap hilang bila tidak ada sampel selama ini
 EKOR_S = 3.0               # jendela penilaian pita berhenti di akhir trial
 

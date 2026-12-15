@@ -18,7 +18,6 @@ numpy>=1.24
 # opset 20. OpenCV 4.5 (apt Bookworm) maupun 4.10 memuat model itu tanpa
 # error tetapi hasil forward-nya salah -> deteksi tampak kosong.
 opencv-python-headless>=5.0
-# Opsional, hanya untuk baseline pembanding HOG+SVM di scripts/eval_deteksi.py
-# (Tabel 4.3). Detektor AI tidak butuh ini; tanpa keduanya baris Baseline
-# dilewati dengan pesan jelas.
-#   pip install scikit-image scikit-learn
+# Baseline pembanding HOG+SVM di scripts/eval_deteksi.py (Tabel 4.3) tidak
+# butuh paket tambahan: HOG dan SVM linear dihitung sendiri di
+# src/human_tracking_robot/hog.py.

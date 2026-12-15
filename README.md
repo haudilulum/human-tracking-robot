@@ -997,10 +997,11 @@ Jumlah baris per tabel:
 bergantian, isinya akan saling menimpa.
 
 `eval_deteksi.py` mencocokkan kotak dengan IoU 0.5 secara greedy satu-ke-satu
-(satu prediksi hanya boleh cocok ke satu ground truth). Detektor pembanding HOG
-dilewati dengan pesan jelas bila skimage/sklearn tidak terpasang, karena
-OpenCV 5.x menghapus `cv2.HOGDescriptor`; pasang `scikit-image` dan
-`scikit-learn` bila baris Baseline di Tabel 4.3 mau diisi.
+(satu prediksi hanya boleh cocok ke satu ground truth). Detektor pembanding
+HOG+SVM dihitung sendiri di `src/human_tracking_robot/hog.py`: sel 8x8, blok
+2x2, 9 bin orientasi, normalisasi L2-Hys, 3.780 fitur per jendela 64x128, dan
+SVM linear dilatih dengan Pegasos. Tidak perlu scikit-image atau scikit-learn,
+karena OpenCV 5.x sudah menghapus `cv2.HOGDescriptor` maupun `cv2.ml`.
 
 ## Pengujian
 

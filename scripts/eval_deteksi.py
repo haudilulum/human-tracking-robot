@@ -23,9 +23,10 @@ Jalankan dari akar repo:
 
 Keluaran: baris siap salin ke Tabel 4.3 + data/eval/tabel_4_3.csv
 
-Catatan: OpenCV 5.x menghapus cv2.HOGDescriptor, jadi baseline dijalankan
-lewat implementasi HOG+SVM sklearn bila tersedia, atau dilewati dengan pesan
-jelas (baris Baseline diisi manual). Detektor AI tidak terpengaruh.
+Catatan: OpenCV 5.x menghapus cv2.HOGDescriptor dan cv2.ml, dan scikit-image
+tidak praktis dipasang di papan ber-RAM kecil. Karena itu HOG dan SVM linear
+dihitung sendiri di human_tracking_robot/hog.py, sehingga baseline selalu
+tersedia tanpa pustaka tambahan.
 """
 from __future__ import annotations
 
@@ -49,6 +50,7 @@ from human_tracking_robot.detector import (  # noqa: E402
     apply_thread_limit,
     load_model_net,
 )
+from human_tracking_robot.hog import hog_features, latih_svm_linear  # noqa: E402
 
 PERSON_CLASS_ID = 0
 SESI = ("S1", "S2", "S3", "S4", "S5")
@@ -114,8 +116,8 @@ def _crop_aman(frame, x, y, w, h, ukuran=(64, 128)):
     return cv2.resize(potong, ukuran)
 
 
-def latih_baseline(frame_root, label_root, sesi, hog, LinearSVC,
-                   ukuran=(64, 128), neg_per_frame=4, seed=0):
+def latih_baseline(frame_root, label_root, sesi, ukuran=(64, 128),
+                   neg_per_frame=4, seed=0):
     """Latih HOG+SVM dari anotasi yang ada (positive GT, negative acak).
 
     Baseline harus dilatih pada frame yang sama agar perbandingan adil, lalu
@@ -138,49 +140,44 @@ def latih_baseline(frame_root, label_root, sesi, hog, LinearSVC,
                 potong = _crop_aman(frame, *box, ukuran=ukuran)
                 if potong is None:
                     continue
-                gray = cv2.cvtColor(potong, cv2.COLOR_BGR2GRAY)
-                fitur.append(hog(gray, orientations=9, pixels_per_cell=(8, 8),
-                                 cells_per_block=(2, 2), feature_vector=True))
+                fitur.append(hog_features(potong, ukuran=ukuran))
                 label.append(1)
             for _ in range(neg_per_frame):
                 bw, bh = ukuran
                 if w <= bw or h <= bh:
                     continue
-                x = rng.integers(0, w - bw)
-                y = rng.integers(0, h - bh)
+                x = int(rng.integers(0, w - bw))
+                y = int(rng.integers(0, h - bh))
                 potong = frame[y:y + bh, x:x + bw]
-                gray = cv2.cvtColor(potong, cv2.COLOR_BGR2GRAY)
-                fitur.append(hog(gray, orientations=9, pixels_per_cell=(8, 8),
-                                 cells_per_block=(2, 2), feature_vector=True))
+                fitur.append(hog_features(potong, ukuran=ukuran))
                 label.append(0)
     if len(set(label)) < 2:
         return None, "baseline dilewati: anotasi belum ada (butuh positive+negative)"
-    svm = LinearSVC(C=0.01, max_iter=5000, dual="auto")
-    svm.fit(np.asarray(fitur, np.float32), np.asarray(label))
-    koef = np.asarray(svm.coef_, np.float32).ravel()
-    bias = float(np.asarray(svm.intercept_).ravel()[0])
+    koef, bias = latih_svm_linear(np.asarray(fitur, np.float32),
+                                  np.asarray(label, np.float32))
     BASELINE_BOBOT.parent.mkdir(parents=True, exist_ok=True)
     np.savez(BASELINE_BOBOT, w=koef, b=bias)
-    return (hog, koef, bias), \
-        f"skimage HOG + LinearSVC (dilatih pada {int(sum(label))} positive)"
+    return (koef, bias), \
+        f"HOG 64x128 + SVM linear (dilatih pada {int(sum(label))} positive)"
 
 
-def muat_baseline(hog):
+def muat_baseline():
     """Muat bobot tersimpan; None bila belum pernah dilatih."""
     if not BASELINE_BOBOT.exists():
         return None
     data = np.load(BASELINE_BOBOT)
-    return hog, data["w"], data["b"]
+    return np.asarray(data["w"], np.float32), float(data["b"])
 
 
 def deteksi_baseline(model, frame, ukuran=(64, 128), langkah=32,
-                     skala=(1.0, 1.7), ambang=0.5):
+                     skala=(1.0, 1.7), ambang=0.0):
     """Jendela geser HOG+SVM -> daftar kotak (x, y, w, h) berisi orang."""
     if model is None:
         return []
-    hog, koef, bias = model
+    koef, bias = model
     H, W = frame.shape[:2]
     bw, bh = ukuran
+    gray_penuh = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     hasil = []
     for s in skala:
         jw, jh = int(bw * s), int(bh * s)
@@ -188,11 +185,9 @@ def deteksi_baseline(model, frame, ukuran=(64, 128), langkah=32,
             continue
         for y in range(0, H - jh, langkah):
             for x in range(0, W - jw, langkah):
-                gray = cv2.cvtColor(frame[y:y + jh, x:x + jw], cv2.COLOR_BGR2GRAY)
-                gray = cv2.resize(gray, ukuran)
-                f = hog(gray, orientations=9, pixels_per_cell=(8, 8),
-                        cells_per_block=(2, 2), feature_vector=True)
-                skor = float(np.dot(koef, f.astype(np.float32)) + bias)
+                jendela = gray_penuh[y:y + jh, x:x + jw]
+                f = hog_features(jendela, ukuran=ukuran)
+                skor = float(np.dot(koef, f)) + bias
                 if skor >= ambang:
                     hasil.append((float(x), float(y), float(jw), float(jh)))
     # Non-maximum suppression sederhana agar satu orang tidak jadi banyak kotak.
@@ -207,7 +202,7 @@ def deteksi_baseline(model, frame, ukuran=(64, 128), langkah=32,
 
 # ---------------------------------------------------------------- evaluasi
 def evaluasi_sesi(sesi, detektor, detector_cfg, ambang_iou, baseline_model,
-                  frame_root, label_root, hog_mod=None):
+                  frame_root, label_root):
     fdir = Path(frame_root) / sesi
     ldir = Path(label_root) / sesi
     if not fdir.is_dir():
@@ -230,7 +225,7 @@ def evaluasi_sesi(sesi, detektor, detector_cfg, ambang_iou, baseline_model,
         tp_fp_fn["AI"][1] += fp
         tp_fp_fn["AI"][2] += fn
 
-        if baseline_model is not None and hog_mod is not None:
+        if baseline_model is not None:
             mulai = time.perf_counter()
             kotak = deteksi_baseline(baseline_model, frame)
             waktu["Baseline"].append((time.perf_counter() - mulai) * 1000.0)
@@ -280,25 +275,15 @@ def main(argv=None) -> int:
     net = load_model_net(str(ROOT / cfg.model_path))
     detektor = YoloV8Detector(net, (cfg.input_width, cfg.input_height), cfg)
 
-    hog_mod = None
     baseline_model = None
-    try:
-        from skimage.feature import hog as hog_mod
-        from sklearn.svm import LinearSVC
-        ada_dep = True
-    except ImportError as exc:
-        ada_dep = False
-        baseline_note = f"baseline dilewati: {exc.name} tidak terpasang"
-
-    if ada_dep:
-        if args.latih_baseline:
-            baseline_model, baseline_note = latih_baseline(
-                args.frame, args.label, args.sesi, hog_mod, LinearSVC)
-        else:
-            baseline_model = muat_baseline(hog_mod)
-            baseline_note = ("skimage HOG + LinearSVC (bobot tersimpan)"
-                             if baseline_model is not None else
-                             "baseline belum dilatih: jalankan --latih-baseline")
+    if args.latih_baseline:
+        baseline_model, baseline_note = latih_baseline(
+            args.frame, args.label, args.sesi)
+    else:
+        baseline_model = muat_baseline()
+        baseline_note = ("HOG 64x128 + SVM linear (bobot tersimpan)"
+                         if baseline_model is not None else
+                         "baseline belum dilatih: jalankan --latih-baseline")
 
     print(f"IoU ambang   : {args.iou}")
     print(f"model AI     : {cfg.model_path} ({cfg.input_width}px)")
@@ -309,7 +294,7 @@ def main(argv=None) -> int:
     baris_csv = []
     for sesi in args.sesi:
         hasil = evaluasi_sesi(sesi, detektor, cfg, args.iou, baseline_model,
-                              args.frame, args.label, hog_mod=hog_mod)
+                              args.frame, args.label)
         if hasil is None:
             print(f"{sesi:<6}(tidak ada data/frame/{sesi})")
             continue

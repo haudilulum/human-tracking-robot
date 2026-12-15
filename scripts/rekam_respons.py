@@ -47,7 +47,8 @@ KOLOM = ["t_s", "tinggi_px", "galat_arah", "pwm_kiri", "pwm_kanan"]
 BAND = 12  # jumlah sampel di tepi grafik untuk rerata baseline
 
 
-def rekam(config, kode: str, detik: float, mock: bool, outdir: Path) -> Path:
+def rekam(config, kode: str, detik: float, mock: bool, outdir: Path,
+          pilih: float | None = None) -> Path:
     camera = CameraService(config, mock=mock)
     camera.start()
     controller = TargetController(config.control)
@@ -62,22 +63,27 @@ def rekam(config, kode: str, detik: float, mock: bool, outdir: Path) -> Path:
     baris = []
     t0 = time.monotonic()
     try:
-        # Tunggu deteksi pertama lalu kunci target awal: kotak TERBESAR,
-        # yaitu orang terdekat. Mengambil dets[0] bisa mengunci orang lain
-        # yang kebetulan terdeteksi lebih dulu, dan seluruh trial jadi
-        # mengikuti orang yang salah.
+        # Tunggu deteksi pertama lalu kunci target awal. Bawaannya kotak
+        # TERBESAR, yaitu orang terdekat: mengambil dets[0] bisa mengunci orang
+        # lain yang kebetulan terdeteksi lebih dulu. Pada skenario dua orang,
+        # kotak terbesar belum tentu orang yang dituju, jadi --pilih bisa
+        # menetapkan posisi x sasaran (0..1 lebar frame).
         deadline = time.monotonic() + 10.0
         target = None
         while time.monotonic() < deadline and target is None:
             _, dets = camera.snapshot()
-            if dets:
+            if dets and pilih is None:
                 target = max(dets, key=lambda d: d.w * d.h)
+            elif dets:
+                sasaran_x = pilih * frame_w
+                target = min(dets, key=lambda d: abs(d.x + d.w / 2.0 - sasaran_x))
             else:
                 time.sleep(0.05)
         if target is None:
             raise SystemExit("tidak ada deteksi; periksa kamera/model atau pakai --mock")
         controller.lock(target.x, target.y, target.w, target.h, target.hist)
-        print(f"target dikunci: tinggi {target.h:.0f} px, "
+        cara = "kotak terbesar" if pilih is None else f"terdekat ke x={pilih:.2f} lebar frame"
+        print(f"target dikunci ({cara}): tinggi {target.h:.0f} px, "
               f"pusat x {target.x + target.w / 2:.0f} px dari {frame_w} px")
 
         while time.monotonic() - t0 < detik:
@@ -174,6 +180,9 @@ def main(argv=None) -> int:
     ap.add_argument("--kode", default="S1", help="kode skenario untuk nama berkas")
     ap.add_argument("--detik", type=float, default=20.0)
     ap.add_argument("--mock", action="store_true", help="tanpa kamera/GPIO")
+    ap.add_argument("--pilih", type=float, default=None,
+                    help="pilih kotak terdekat ke posisi x ini (0..1 lebar frame), "
+                         "mis. 0.75 untuk orang di kanan; bawaan kotak terbesar")
     ap.add_argument("--plot", default=None, help="gambar ulang dari CSV yang ada")
     ap.add_argument("--out", default=str(ROOT / "data" / "respons"))
     args = ap.parse_args(argv)
@@ -183,7 +192,8 @@ def main(argv=None) -> int:
         return 0
 
     config = load_config(ROOT / "config.yaml")
-    path = rekam(config, args.kode, args.detik, args.mock, Path(args.out))
+    path = rekam(config, args.kode, args.detik, args.mock, Path(args.out),
+                 pilih=args.pilih)
     plot(path)
     return 0
 

@@ -946,6 +946,9 @@ done; done
 #    seperti layanan, tanpa dasbor. Target dikunci otomatis ke kotak TERBESAR
 #    saat trial mulai, jadi berdirilah sendiri di depan kamera pada saat itu;
 #    baris "target dikunci: tinggi ... px" menandakan trial siap.
+#    Pada S5 (dua orang) kotak terbesar belum tentu orang yang dituju, jadi
+#    tentukan posisinya dengan --pilih 0..1 lebar frame, mis. target di kanan:
+#      ... rekam_respons.py --kode S5-$i --detik 20 --pilih 0.75
 #    -> data/respons/<kode>.csv (t, tinggi, galat, PWM) + .png per trial
 #    Gambar 4.2 memakai salah satu CSV ini:
 .venv/bin/python scripts/rekam_respons.py --plot data/respons/S1-01.csv

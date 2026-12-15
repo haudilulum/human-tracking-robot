@@ -129,8 +129,16 @@ def rekam(config, kode: str, detik: float, mock: bool, outdir: Path,
     return path
 
 
-def plot(path: Path) -> Path:
-    import matplotlib
+def plot(path: Path) -> Path | None:
+    try:
+        import matplotlib
+    except ModuleNotFoundError:
+        # Pi sering tidak punya matplotlib. CSV tetap tersimpan dan tetap sah
+        # untuk hitung_hasil_trial.py; grafiknya bisa dibuat di komputer lain:
+        #   .venv/bin/python scripts/rekam_respons.py --plot data/respons/S1-01.csv
+        print("matplotlib tidak terpasang - PNG dilewati, CSV tetap tersimpan")
+        print(f"  grafik bisa dibuat di komputer lain: --plot {path}")
+        return None
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 

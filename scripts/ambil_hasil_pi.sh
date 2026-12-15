@@ -13,6 +13,7 @@
 #   respons/  <kode>.csv + <kode>.png  -> Tabel 4.4 dan Gambar 4.2
 #   trial/    tabel_4_4.csv
 #   label/    anotasi YOLO (kecil, perlu untuk Tabel 4.3)
+#   kontak/   lembar kontak anotasi (PNG kecil, hasil kontak_anotasi.py)
 # frame/ dan video/ hanya dengan --semua, karena bisa ratusan MB.
 #
 # Tidak memakai --delete: berkas di laptop hanya ditambah atau ditimpa, tidak
@@ -41,7 +42,7 @@ if ! ssh $SSH_OPTS "$PI" true 2>/dev/null; then
 fi
 
 mkdir -p "$OUT"
-SUMBER=(eval respons trial label)
+SUMBER=(eval respons trial label kontak)
 [ "$SEMUA" = 1 ] && SUMBER+=(frame video)
 
 for sub in "${SUMBER[@]}"; do

@@ -6,6 +6,7 @@ kelas lain, indeksnya bisa jadi 1 atau lebih dan baca_label di eval_deteksi.py
 akan mengabaikannya sehingga kotak itu dianggap tidak ada.
 
     python3 scripts/cek_kelas.py
+    python3 scripts/cek_kelas.py hasil-pi/label     # folder hasil tarikan laptop
 """
 from __future__ import annotations
 
@@ -16,7 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main() -> int:
-    akar = ROOT / "data" / "label"
+    import sys
+    if len(sys.argv) > 1:
+        akar = Path(sys.argv[1]).expanduser()
+    elif (ROOT / "data" / "label").is_dir():
+        akar = ROOT / "data" / "label"
+    else:
+        akar = ROOT / "hasil-pi" / "label"
     if not akar.is_dir():
         print(f"tidak ada folder {akar}")
         return 1

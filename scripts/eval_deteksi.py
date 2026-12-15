@@ -117,7 +117,7 @@ def _crop_aman(frame, x, y, w, h, ukuran=(64, 128)):
 
 
 def latih_baseline(frame_root, label_root, sesi, ukuran=(64, 128),
-                   neg_per_frame=4, seed=0):
+                   neg_per_frame=4, seed=0, simpan=True):
     """Latih HOG+SVM dari anotasi yang ada (positive GT, negative acak).
 
     Baseline harus dilatih pada frame yang sama agar perbandingan adil, lalu
@@ -155,8 +155,9 @@ def latih_baseline(frame_root, label_root, sesi, ukuran=(64, 128),
         return None, "baseline dilewati: anotasi belum ada (butuh positive+negative)"
     koef, bias = latih_svm_linear(np.asarray(fitur, np.float32),
                                   np.asarray(label, np.float32))
-    BASELINE_BOBOT.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(BASELINE_BOBOT, w=koef, b=bias)
+    if simpan:
+        BASELINE_BOBOT.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(BASELINE_BOBOT, w=koef, b=bias)
     return (koef, bias), \
         f"HOG 64x128 + SVM linear (dilatih pada {int(sum(label))} positive)"
 
@@ -276,9 +277,19 @@ def main(argv=None) -> int:
     detektor = YoloV8Detector(net, (cfg.input_width, cfg.input_height), cfg)
 
     baseline_model = None
+    model_loso: dict[str, tuple] = {}
     if args.latih_baseline:
-        baseline_model, baseline_note = latih_baseline(
-            args.frame, args.label, args.sesi)
+        tersedia = sorted(p.name for p in Path(args.frame).iterdir() if p.is_dir())
+        for s in args.sesi:
+            latih = [x for x in tersedia if x != s]
+            m, note = latih_baseline(args.frame, args.label, latih, simpan=False)
+            if m is not None:
+                model_loso[s] = m
+        if model_loso:
+            baseline_note = ("HOG 64x128 + SVM linear, dilatih tanpa sesi "
+                             "yang diuji (leave-one-session-out)")
+        else:
+            baseline_note = "baseline dilewati: tidak ada sesi lain untuk melatih"
     else:
         baseline_model = muat_baseline()
         baseline_note = ("HOG 64x128 + SVM linear (bobot tersimpan)"
@@ -293,14 +304,15 @@ def main(argv=None) -> int:
 
     baris_csv = []
     for sesi in args.sesi:
-        hasil = evaluasi_sesi(sesi, detektor, cfg, args.iou, baseline_model,
+        model_uji = model_loso.get(sesi, baseline_model)
+        hasil = evaluasi_sesi(sesi, detektor, cfg, args.iou, model_uji,
                               args.frame, args.label)
         if hasil is None:
             print(f"{sesi:<6}(tidak ada data/frame/{sesi})")
             continue
         tp_fp_fn, waktu = hasil
         for metode in ("AI", "Baseline"):
-            if metode == "Baseline" and baseline_model is None:
+            if metode == "Baseline" and model_uji is None:
                 continue
             p, r, f = metrik(tp_fp_fn[metode])
             lat = statistics.fmean(waktu[metode]) if waktu[metode] else 0.0

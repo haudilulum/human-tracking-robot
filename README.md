@@ -1001,7 +1001,10 @@ bergantian, isinya akan saling menimpa.
 HOG+SVM dihitung sendiri di `src/human_tracking_robot/hog.py`: sel 8x8, blok
 2x2, 9 bin orientasi, normalisasi L2-Hys, 3.780 fitur per jendela 64x128, dan
 SVM linear dilatih dengan Pegasos. Tidak perlu scikit-image atau scikit-learn,
-karena OpenCV 5.x sudah menghapus `cv2.HOGDescriptor` maupun `cv2.ml`.
+karena OpenCV 5.x sudah menghapus `cv2.HOGDescriptor` maupun `cv2.ml`. Dengan
+`--latih-baseline` bobotnya dilatih tanpa sesi yang sedang diuji
+(leave-one-session-out), supaya baseline tidak menilai dirinya pada gambar yang
+sudah dilihatnya saat latihan.
 
 ## Pengujian
 

@@ -944,6 +944,9 @@ PYTHONPATH=src .venv/bin/python scripts/verifikasi_fungsional.py
 #    scripts/ambil_frame_anotasi.py + anotasi YOLO (lihat bagian Tabel 3.2).
 #    Baseline HOG+SVM dilatih sekali dari anotasi yang sama:
 .venv/bin/python scripts/eval_deteksi.py --sesi S1 --latih-baseline
+
+# Memperlihatkan alurnya langkah demi langkah (tidak mengubah data)
+.venv/bin/python scripts/demo_baseline.py
 #    -> data/eval/tabel_4_3.csv (10 baris: 5 sesi x 2 metode)
 
 # --- Tabel 4.5: latensi, FPS, CPU, RAM dua ukuran masukan ----------------
@@ -1048,6 +1051,7 @@ scripts/                        # skrip pengumpul data laporan
 ├── rekam_respons.py            # grafik respons kendali (Gambar 4.2) + CSV trial
 ├── verifikasi_fungsional.py    # 5 aspek fungsional (Tabel 4.2)
 ├── eval_deteksi.py             # precision/recall/F1 (Tabel 4.3)
+├── demo_baseline.py            # memperlihatkan alur HOG+SVM sampai TP/FP/FN
 ├── hitung_hasil_trial.py       # 50 CSV -> Tabel 4.4 dan 4.6
 ├── rekap_trial.py              # rekap trial dari JSON log (Tabel 4.4)
 ├── ukur_komputasi.py           # latensi/FPS/CPU/RAM (Tabel 4.5, 4.6)

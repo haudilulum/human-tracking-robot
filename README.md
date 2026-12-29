@@ -57,13 +57,14 @@ input yang tidak cocok dengan ukuran export membuat deteksi selalu kosong
 tanpa pesan error. `scripts/use_imgsz.py` menulis ketiganya ke
 `config.local.yaml` (aman dari rsync) dan menolak jalan kalau modelnya belum ada.
 
-| Ukuran | Pi 3B+ (4 thread) | Deteksi/detik | `target_timeout_s` |
-|---|---|---|---|
-| 320 (default) | ~1,03 s | ~1 | 1.5 |
-| 640 | ~4,1 s | ~0,24 | 6.0 |
+| Ukuran | Kecepatan yang pernah diukur (acuan, bukan jaminan) |
+|---|---|
+| 320 (default) | sekitar 1,03 s/inferensi pada pengukuran terdahulu |
+| 640 | sekitar 4,1 s/inferensi pada pengukuran terdahulu |
 
-320 empat kali lebih cepat dari 640, tapi orang yang jauh (lebih dari ~4 m)
-lebih sering terlewat.
+Nilai aktual bergantung versi OpenCV, model ONNX, thread, pendinginan, dan beban
+Pi. Ukur di perangkat dengan `scripts/bench_detect.py`. Model 320 lebih ringan,
+tetapi orang kecil/jauh lebih mudah terlewat.
 
 ```bash
 # di laptop: export sekali (butuh ultralytics), lalu kirim
@@ -186,7 +187,7 @@ Tiga sensor menarik ~45 mA dari rel 5 V; aman untuk UBEC/buck 5 V.
 
 ```yaml
 sensors:
-  enabled: true                   # false = tanpa sensor (default repo)
+  enabled: true                   # default pada config repo saat ini
   labels: [kiri, tengah, kanan]
   trig_pins: [12, 20, 26]
   echo_pins: [16, 21, 25]
@@ -478,13 +479,13 @@ Penanda hilang otomatis saat target tidak terlihat lebih dari
 `target_timeout_s`. Setelah itu robot **berputar di tempat mencari**
 (`search_pwm`, ke sisi terakhir target terlihat). Selama mencari, kandidat
 person hanya diterima bila penampilannya (warna torso) mirip target lama, jadi
-orang lain yang lewat tidak akan diclock. Lewat `search_timeout_s` (8 s) robot
-menyerah: lock dilepas, motor berhenti, dan lock harus dipasang ulang dari
-dashboard.
+orang lain yang lewat tidak akan otomatis dipilih bila ciri warna cukup berbeda.
+Lewat `search_timeout_s` (300 s pada konfigurasi repo) robot menyerah: lock
+dilepas, motor berhenti, dan lock harus dipasang ulang dari dashboard.
 
 Ukuran bounding box **hanya untuk target** dan ditampilkan di dashboard, bukan
 di kotak — baris **Kotak target**, mis.
-`300 px (berhenti 275–325 px) → BERHENTI`:
+`300 px (berhenti 270–330 px) → BERHENTI` (sesuai config repo):
 
 - tinggi kotak target sekarang (dasar penilaian jarak: makin tinggi = makin dekat);
 - rentang berhenti = `distance_target_height_px` ± `distance_tolerance_px`;
@@ -540,8 +541,10 @@ Yang sekarang dikerjakan kode untuk menutupinya:
    sudah di posisi sekarang. Diuji dengan detektor 0,5 s dan orang bergerak
    90 px/s: jarak kotak ke orang turun dari **78 px → 12 px**, dengan biaya
    tambahan 12–20 ms sekali per deteksi (bukan per frame).
-3. **Batas thread OpenCV** (`detection.threads: 3`) menyisakan satu core untuk
-   capture + encode JPEG, supaya video tidak tersendat saat inferensi jalan.
+3. **Batas thread OpenCV** mengikuti `detection.threads` di `config.yaml`.
+   Nilai repo saat ini 4; jangan menganggap angka pengukuran/anjuran lain di
+   catatan eksperimen sebagai nilai default. Pantau `stream_fps` dan `infer_ms`
+   di dashboard saat tuning pada perangkat yang dipakai.
 
 Angka sebenarnya bisa dibaca di dashboard (baris `Stream` dan `Deteksi`) atau
 `GET /state` → `metrics`: `stream_fps`, `detect_fps`, `infer_ms`,
@@ -558,10 +561,11 @@ Skrip itu mencetak waktu inferensi per panggilan dan saran
   `camera.process_width/height` (480×360 → 320×240) atau `camera.fps` ke 10.
   Jangan turunkan `detection.threads` di bawah 4: diukur di Pi 3B+ (320),
   threads 4 = 1,78 s, 3 = 2,31 s, 2 = 3,22 s, 1 = 6,32 s.
-- `infer_ms` masih ~1700 dan gerakan masih terlalu tertinggal → pakai model
-  320: `python3 scripts/download_model.py --imgsz 320`, ubah `model_path`
-  serta `input_*` ke 320, dan `target_timeout_s` ke 1.5. Deteksi jadi ~1 FPS,
-  lebih responsif, tapi orang kecil di kejauhan lebih sering terlewat.
+- `infer_ms` masih tinggi → ukur dahulu dengan `scripts/bench_detect.py` dan
+  pastikan ukuran model cocok dengan `input_width`/`input_height`. Setelah
+  mengubah ukuran model, sesuaikan timeout berdasarkan selang deteksi aktual;
+  jangan menyalin angka contoh tanpa pengukuran. Config repo untuk 320 memakai
+  `target_timeout_s: 2.5`.
 - `catch_up_ms` besar (ratusan ms) → frame rate kamera terlalu tinggi untuk
   CPU; turunkan `camera.fps` ke 10.
 
@@ -580,57 +584,44 @@ komentar di `config.yaml`).
 
 - `target_x` di kiri frame: robot berbelok kiri.
 - `target_x` di kanan frame: robot berbelok kanan.
-- Target terlalu kecil: robot maju dengan PWM minimal `forward_pwm`.
-- Target terlalu besar: robot mundur dengan PWM minimal `reverse_pwm`.
-- Target berada dalam toleransi tengah: motor berhenti (0 PWM).
-- Gerak maju/mundur proporsional terhadap galat jarak, tetapi tidak pernah di
-  bawah lantai `forward_pwm`/`reverse_pwm` — di bawah itu motor tidak bergerak
-  sama sekali, sehingga galat kecil akan membuat robot diam di tempat.
-- PWM belok = `|dx| * proportional_turn` (110), dibatasi `turn_max_pwm` (80)
-  — batas belok dipisah dari `max_pwm` (180) yang berlaku untuk maju/mundur.
-  Dengan satu batas bersama, target di tepi frame memerintah 126-180 PWM dan
-  robot berputar lebih cepat daripada laju deteksi.
-- **Burst + jeda + gain belajar.** Belok dijalankan dalam burst 0,20 s, lalu
-  robot diam 0,30 s (`turn_settle_s`) supaya kamera sempat memperbarui posisi
-  target. Tanpa jeda itu, sudut yang benar-benar ditempuh tidak pernah
-  terukur dan koreksi berikutnya menumpuk di atas yang belum selesai. Setiap
-  burst yang selesai membandingkan sudut perkiraan dengan pergeseran target
-  nyata, lalu gain belajar (`turn_gain_min` 0,25 sampai `turn_gain_max` 3,0)
-  menyesuaikan diri. Artinya `deg_per_pwm` tidak perlu tepat - cukup mendekati.
-- **Butir pulsa terhalus.** Satu pulsa lantai 40 selama 0,08 s menempuh ~8
-  derajat pada laju putar nyata 2,5x. Kalau sisa anggaran lebih kecil dari
-  itu, pulsa tidak diberikan dan sisanya ditabung ke deteksi berikutnya.
-  Tanpa tabungan, robot berhenti permanen beberapa derajat di luar tengah.
-- **Anggaran sudut putar.** Perintah belok dihitung dari satu deteksi, lalu
-  dulu diulang tiap periode kendali (0,08 s) sampai deteksi berikutnya tiba
-  (~1 s) — 12 kali perintah yang sama, menyapu 25-30 derajat, padahal target
-  di pinggir hanya butuh ~5. Sekarang kebutuhan sudut dihitung sekali per
-  deteksi (`|dx| * fov_deg`) sebagai anggaran, lalu menyusut sebesar sudut
-  yang benar-benar ditempuh (`PWM * deg_per_pwm * dt`). Begitu habis, belok
-  nol dan robot menunggu deteksi berikutnya. Hasil ukur: sudut yang ditempuh
-  sama dengan sudut yang dibutuhkan di semua galat (0% lebih).
-  Anggaran hanya diisi ulang bila `dx` berubah lebih dari
-  `center_tolerance / 2` — optical flow menggeser kotak tiap frame kamera,
-  dan itu bukan koreksi baru.
+- Target terlalu kecil (kotak lebih pendek dari pita jarak): robot maju;
+  target terlalu besar: robot mundur. Besar perintah jarak dihitung proporsional
+  terhadap galat tinggi kotak, dibatasi rem prediktif berdasarkan perkiraan
+  gerak selama `detect_latency_s`, lalu dijalankan dalam burst dan jeda.
+- Saat tinggi kotak ada di pita `distance_target_height_px ± distance_tolerance_px`,
+  robot berhenti. Histeresis memperlebar pita setelah berhenti agar derau kecil
+  tidak memicu maju-mundur berulang.
+- Maju/mundur dibatasi `max_pwm`; bila perintah positif, nilai minimalnya
+  `move_min_pwm` karena motor tidak bergerak di bawah ambang stall.
+- Belok memakai `proportional_turn × |dx|`, dibatasi `turn_max_pwm`, dengan
+  lantai pulsa `turn_pwm`. Pengendali membatasi sudut koreksi dan menunggu
+  pembaruan target agar tidak mengulang koreksi lama secara membabi buta.
+- **Burst, jeda, dan gain belajar.** Durasi burst maksimum dan jeda dikontrol
+  oleh `turn_burst_s` dan `turn_settle_s` pada config. Pengendali membatasi
+  koreksi berdasarkan pergeseran target yang terukur dan menyesuaikan gain
+  putar dalam rentang `turn_gain_min`–`turn_gain_max`; jangan menganggap angka
+  eksperimen lama di README sebagai nilai efektif. Nilai aktif bisa dioverride
+  oleh `config.local.yaml`.
+- **Pulsa di atas ambang stall.** Perintah belok kecil diakumulasikan menjadi
+  pulsa dengan lantai `turn_pwm`; ini memungkinkan rerata kendali lebih kecil
+  daripada PWM minimum yang benar-benar menggerakkan motor.
+- **Pembatas sudut koreksi.** Koreksi arah dibatasi menggunakan perpindahan
+  target yang terukur pada frame (dikonversi dengan `fov_deg`), sedangkan
+  pengendali juga memakai estimasi gerak dari PWM ketika belum ada pengukuran
+  baru. Jika target melewati tengah atau data tidak lagi dapat dipercaya,
+  koreksi dihentikan/di-reset agar perintah lama tidak terus menumpuk. Hasil
+  tetap bergantung pada laju deteksi, optical flow, serta kalibrasi fisik.
 - `select()` menerima kandidat di luar kotak lama bila jaraknya di bawah dua
   lebar target dan penampilannya cocok. Tanpa ini, satu kali target melesat
   keluar kotak lama sudah cukup melepaskan lock.
-- Di bawah `turn_pwm` (40) motor diam (gesekan gearbox), jadi kecepatan lebih
-  rendah dicapai dengan **memulsa** PWM 40, bukan menurunkan PWM ke nilai
-  sub-stall yang tidak menggerakkan apa pun. Rerata PWM mengikuti galat arah:
-
-  | dx | rerata | puncak |
-  |----|--------|--------|
-  | 0,11 | 9 | 40 |
-  | 0,20 | 22 | 40 |
-  | 0,30 | 31 | 40 |
-  | 0,50 | 55 | 55 |
-  | 0,70 | 77 | 77 |
-  | 1,00 | 80 | 80 |
-- Perintah belok diredam bertahap setelah data deteksi lebih tua dari
-  `stale_turn_s` (0,25 s) dan habis tepat di `target_timeout_s`. Tanpa redaman,
-  satu perintah belok diulang ~13 kali selama satu selang inferensi dan robot
-  menyeberang melewati target.
+- Di bawah ambang gerak, motor bisa hanya berdengung; karena itu pengendali
+  memakai akumulator pulsa untuk mengatur rerata perintah tanpa memaksa motor
+  berputar pada duty sub-stall. Nilai ambang dan perilaku aktual harus diukur
+  pada motor, driver, baterai, dan beban robot yang digunakan.
+- Perintah belok lama diredam bertahap berdasarkan `stale_turn_s` dan berhenti
+  saat batas umur target tercapai. Nilai default repo: `stale_turn_s: 0.6` dan
+  `target_timeout_s: 2.5`; kotak yang diperbarui optical flow tetap dianggap
+  segar selama aliran frame berjalan.
 - Tidak ada target yang cocok selama `target_timeout_s`: motor berputar mencari
   (`search_pwm`), lalu berhenti total setelah `search_timeout_s`.
 - Kamera berhenti mengirim frame lebih lama dari `target_timeout_s`: deteksi
@@ -651,91 +642,89 @@ driver.
 
 ### Setelan mencari target yang hilang
 
+Nilai default yang di-track di `config.yaml` saat ini:
+
 ```yaml
-search_pwm: 55         # PWM putar saat menyapu
-search_burst_s: 0.20   # lama satu sapuan
-search_settle_s: 1.00  # jeda diam sesudahnya
-search_timeout_s: 20.0 # menyerah & lepas lock
+search_pwm: 60
+search_burst_s: 0.50
+search_settle_s: 5.00
+search_burst_deg: 10.0
+search_full_deg: 450.0
+search_timeout_s: 300.0
 ```
 
-Berputar terus-menerus saat mencari adalah kesalahan: kamera ikut bergerak,
-gambar blur, model tidak menemukan apa pun, robot berputar makin cepat dan
-makin buta. Sekarang putar 0,20 s lalu **wajib diam 1,0 s** (duty ~24%,
-rerata putar ~13 PWM), supaya setiap jeda menghasilkan setidaknya satu frame
-tajam untuk inferensi ~1 s.
+Pencarian dilakukan berupa sapuan pendek yang diselingi waktu diam agar kamera
+sempat mendapat frame tajam dan inferensi selesai. Sapuan berhenti saat mencapai
+`search_full_deg` atau batas keselamatan `search_timeout_s`; jika target tetap
+tidak ditemukan, lock dilepas dan motor berhenti. Nilai efektif bisa berubah
+bila `config.local.yaml` menimpa config repo. Ubah parameter hanya setelah
+mengamati hasil di dashboard dan uji dengan roda terangkat/area aman.
 
-Kalau masih blur, TURUNKAN `search_burst_s` atau naikkan `search_settle_s`
-satu detik penuh per langkah. JANGAN sentuh `search_pwm` - itulah yang
-menggerakkan kamera.
+### Setelan jarak dan gerak maju/mundur
 
-### Kecepatan maju
+Nilai default config repo:
 
 ```yaml
-proportional_distance: 1.10  # dulu 0,55: galat 100 px hanya 55 PWM
+distance_target_height_px: 300
+distance_tolerance_px: 30       # pita berhenti 270–330 px
+distance_hysteresis_px: 20.0
 move_burst_s: 0.30
-move_settle_s: 0.20          # duty maju 60%
+move_settle_s: 0.10
+move_min_pwm: 80
+move_far_height_px: 120
+max_pwm: 180
+proportional_distance: 1.10
 ```
 
-Maju lama karena dua hal: galat 100 px hanya memerintah 55 PWM
-(`proportional_distance` 0,55), dan duty burst hanya 40%. Sekarang galat
-100 px memerintah 110 PWM dan duty 60%. Robot tetap tidak menembus pita
-berhenti karena itu tugas histeresis 20 px, bukan tugas PWM yang kecil.
+Tinggi kotak lebih kecil dari pita berarti target dianggap jauh dan robot maju;
+lebih besar berarti robot mundur. Perintah dibatasi PWM maksimum dan rem
+prediktif memakai `detect_latency_s` serta estimasi respons sebelumnya. Saat
+kotak sudah berhenti di pita, histeresis memperlebar batas agar perubahan kecil
+tidak memicu bolak-balik. Untuk jarak berhenti yang sesuai dengan setup, ukur
+tinggi kotak target pada jarak yang diinginkan dan sesuaikan parameter terkait.
 
-### Setelan maju/mundur
+### Setelan belok
+
+Nilai default config repo:
 
 ```yaml
-distance_hysteresis_px: 20.0  # target harus keluar pita sejauh ini sebelum robot gerak lagi
-move_burst_s: 0.20            # satu burst maju/mundur
-move_settle_s: 0.30           # jeda wajib sesudahnya
-move_min_pwm: 45              # PWM minimum yang menggerakkan motor
+turn_pwm: 85
+turn_min_pwm: 80
+turn_max_pwm: 110
+proportional_turn: 110.0
+turn_pulse_s: 0.16
+turn_pulse_max_s: 0.45
+turn_burst_s: 0.20
+turn_settle_s: 0.10
+turn_gain_min: 0.25
+turn_gain_max: 3.0
+fov_deg: 53.0
+deg_per_pwm: 0.2
 ```
 
-Dulu `forward_pwm` dipakai sebagai lantai, jadi galat 5 px memerintah PWM
-105 dan robot menembus pita berhenti lalu mundur menembusnya lagi
-(maju-mundur tanpa henti). Sekarang PWM mengikuti galat
-(`galat x proportional_distance`), dan berhenti diputuskan oleh pita
-275-325 px plus histeresis 20 px. Kalau robot berhenti sebelum cukup dekat,
-turunkan `move_min_pwm` sampai motor benar-benar bergeming.
+Belok dibatasi oleh PWM dan anggaran sudut; parameter ini adalah nilai awal
+repo, bukan hasil kalibrasi universal. Gain belajar dibatasi pada rentang yang
+tercantum. Config lokal dapat menimpa nilai-nilai ini.
 
-### Setelan burst belok
+### Cara kalibrasi
 
-```yaml
-turn_burst_s: 0.20    # lama satu burst belok
-turn_settle_s: 0.30   # jeda wajib sesudahnya, kamera memperbarui posisi
-turn_gain_min: 0.25   # batas bawah gain belajar
-turn_gain_max: 3.0    # batas atas
-```
-
-Kalau robot terlihat ragu (belok-diam-belok-diam) terlalu sering, naikkan
-`turn_burst_s` sedikit. Kalau masih menyapu lewat, turunkan `turn_burst_s` -
-bukan `turn_pwm`. Jangan turunkan `turn_settle_s` di bawah 0,25 s: kamera dan
-pelacakan optik butuh waktu itu untuk memberi posisi target yang sudah benar.
-
-### Kalibrasi dua parameter putar
-
-`fov_deg` dan `deg_per_pwm` menentukan berapa jauh robot berputar. Salah
-kalibrasi tidak membuat robot gagal bergerak, tapi koreksinya meleset:
-
-```bash
-# fov_deg: taruh orang di tepi kiri frame, ukur sudut dari sumbu robot ke orang.
-#          Ulangi di tepi kanan. fov_deg = sudut kiri + sudut kanan.
-#          Bawaan 53 derajat = sudut pandang horizontal kamera Pi.
-
-# deg_per_pwm: perintah PWM 100 selama 2 detik, ukur sudut yang ditempuh.
-#              deg_per_pwm = sudut / (100 * 2)
-#              Bawaan 1.0 = 100 PWM menempuh 100 derajat per detik.
-```
-
-Kalau robot masih menyapu terlalu jauh saat memusatkan target, `deg_per_pwm`
-yang sebenarnya lebih besar dari nilai tertulis — naikkan. Kalau berhenti
-sebelum target sampai tengah, turunkan.
+- `fov_deg`: ukur sudut horizontal kamera dari sumbu robot ke tepi bidang
+  pandang; jangan mengandalkan angka modul kamera tanpa verifikasi pemasangan.
+- `deg_per_pwm`: jalankan uji terkontrol dengan roda terangkat atau area aman,
+  ukur sudut putar untuk PWM dan durasi yang diketahui, lalu hitung
+  `sudut / (PWM × detik)`.
+- `move_min_pwm` dan `turn_min_pwm`: ukur ambang mulai bergerak pada beban robot
+  sebenarnya; ambang dapat berbeda antara maju dan berbelok.
+- Ubah satu parameter sekali waktu, catat config dan kondisi uji, lalu verifikasi
+  lagi. Jangan jalankan robot bebas dekat orang/halangan saat kalibrasi.
 
 ### Setelan khusus mesin (`config.local.yaml`)
 
-`config.yaml` yang di-track sekarang sudah berisi setelan Pi 3B+ (model 320,
-`target_timeout_s` 1,5 s), jadi board itu tidak perlu overlay lagi. Pakai
-`config.local.yaml` hanya untuk nilai yang khusus satu unit dan tidak boleh ikut
-ter-commit atau tertimpa, misalnya hasil kalibrasi PWM:
+`config.yaml` yang di-track memuat default proyek, termasuk model 320 dan
+`target_timeout_s: 2.5` pada revisi ini. Nilai itu bukan jaminan cocok untuk
+setiap perangkat; ukur selang deteksi aktual. Pakai `config.local.yaml` hanya
+untuk nilai khusus satu unit yang tidak boleh ikut ter-commit atau tertimpa,
+misalnya hasil kalibrasi PWM:
 
 ```yaml
 control:
